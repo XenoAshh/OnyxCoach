@@ -15,9 +15,11 @@ import {
 import type { PuzzleProgressState, PuzzleTierId, PuzzleTierMeta, TrainingPuzzle } from '../types/puzzles';
 import { PUZZLE_TIERS, PUZZLES, TIER_MAP } from '../data/puzzles';
 import {
+  getLevelGoalPoints,
+  getLevelMetaFromGlobalIndex,
   getPuzzleGlobalIndex,
-  getRankTierForRating,
   isPuzzleUnlocked,
+  pickNextPuzzleForLevel,
   resolveMaxUnlockedIndex
 } from '../engine/puzzleProgress';
 import { playChessSound, triggerHaptic } from '../engine/soundHaptics';
@@ -130,20 +132,20 @@ export function PuzzlesHubScreen({
 
   const completedSet = useMemo(() => new Set(progress.completedIds), [progress.completedIds]);
   const maxUnlockedIndex = useMemo(() => resolveMaxUnlockedIndex(progress), [progress]);
-  const rankTier = useMemo(() => getRankTierForRating(progress.puzzleRating), [progress.puzzleRating]);
-  const activeTierMeta: PuzzleTierMeta = TIER_MAP[progress.selectedTier] || rankTier;
+  const frontierLevelMeta = useMemo(
+    () => getLevelMetaFromGlobalIndex(maxUnlockedIndex),
+    [maxUnlockedIndex]
+  );
+  const frontierTierMeta: PuzzleTierMeta = TIER_MAP[frontierLevelMeta.tier] || TIER_MAP.wood;
+  const activeTierMeta: PuzzleTierMeta = TIER_MAP[progress.selectedTier] || frontierTierMeta;
+  const frontierGoalXp = useMemo(
+    () => getLevelGoalPoints(maxUnlockedIndex),
+    [maxUnlockedIndex]
+  );
+  const frontierPct = Math.min(100, Math.round((progress.levelXp / frontierGoalXp) * 100));
+  const remainingPoints = Math.max(1, frontierGoalXp - progress.levelXp);
 
-  // Current frontier puzzle across all 160 levels (strictly stage-by-stage)
-  const currentFrontierPuzzle = useMemo(() => {
-    const frontier = PUZZLES[Math.min(PUZZLES.length - 1, Math.max(0, maxUnlockedIndex))];
-    const firstUnsolvedUnlocked = PUZZLES.find(
-      (p) => !completedSet.has(p.id) && isPuzzleUnlocked(progress, p.tier, p.stage)
-    );
-    return firstUnsolvedUnlocked || frontier || PUZZLES[0];
-  }, [completedSet, maxUnlockedIndex, progress]);
-
-  const frontierTierMeta = TIER_MAP[currentFrontierPuzzle.tier] || activeTierMeta;
-
+  // Core 20 milestone levels displayed per realm (backed by all 492 puzzles in vault)
   const puzzlesByTier = useMemo(() => {
     const grouped: Record<PuzzleTierId, TrainingPuzzle[]> = {
       wood: [],
@@ -156,22 +158,30 @@ export function PuzzlesHubScreen({
       obsidian: []
     };
     for (const p of PUZZLES) {
-      grouped[p.tier].push(p);
+      if (!p.variant || p.variant === 'core') {
+        grouped[p.tier].push(p);
+      }
     }
     return grouped;
   }, []);
 
-  const totalSolvedCount = useMemo(
-    () => PUZZLES.filter((p) => completedSet.has(p.id)).length,
-    [completedSet]
-  );
+  const currentFrontierPuzzle = useMemo(() => {
+    const list = puzzlesByTier[frontierLevelMeta.tier] || [];
+    return list.find((p) => p.stage === frontierLevelMeta.level) || list[0] || PUZZLES[0];
+  }, [frontierLevelMeta.level, frontierLevelMeta.tier, puzzlesByTier]);
 
-  const frontierTierSolvedCount = useMemo(() => {
-    const list = puzzlesByTier[frontierTierMeta.id] || [];
-    return list.filter((p) => completedSet.has(p.id)).length;
-  }, [completedSet, frontierTierMeta.id, puzzlesByTier]);
+  const totalSolvedCount = completedSet.size;
+  const levelsClearedInTier = useMemo(() => {
+    const tierOffset = Math.floor(maxUnlockedIndex / 20) * 20;
+    const targetTierStart = puzzlesByTier[frontierTierMeta.id]
+      ? getPuzzleGlobalIndex(frontierTierMeta.id, 1)
+      : tierOffset;
+    if (progress.prestige > 0) return 20;
+    if (maxUnlockedIndex < targetTierStart) return 0;
+    return Math.min(20, maxUnlockedIndex - targetTierStart);
+  }, [frontierTierMeta.id, maxUnlockedIndex, progress.prestige, puzzlesByTier]);
 
-  // Auto-scroll right to the active bottom stepping stone on mount so user starts at Wood #1 (or current frontier)
+  // Auto-scroll right to the active level diamond on mount
   useEffect(() => {
     const target = activeStoneRef.current;
     if (!target) return;
@@ -183,7 +193,7 @@ export function PuzzlesHubScreen({
     }
   }, [currentFrontierPuzzle.id]);
 
-  // Observe whether active stone is scrolled off-screen to show sticky ↑/↓ Jump pill
+  // Observe whether active level is off-screen to show sticky Jump FAB
   useEffect(() => {
     const target = activeStoneRef.current;
     if (!target || typeof IntersectionObserver === 'undefined') return;
@@ -205,7 +215,7 @@ export function PuzzlesHubScreen({
     if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
     noticeTimerRef.current = window.setTimeout(() => {
       setLockedNotice(null);
-    }, 2600);
+    }, 2800);
   };
 
   const scrollToTier = (tierId: PuzzleTierId) => {
@@ -228,13 +238,14 @@ export function PuzzlesHubScreen({
       playChessSound('wrong', soundEnabled);
       triggerHaptic('error', hapticsEnabled);
       showToastNotice(
-        `Locked: Solve ${frontierTierMeta.name} #${currentFrontierPuzzle.stage} first to unlock ${TIER_MAP[puzzle.tier].name} #${puzzle.stage}.`
+        `Locked: Earn ${remainingPoints} more pts in ${frontierTierMeta.name} Lv ${frontierLevelMeta.level} to advance!`
       );
       return;
     }
     playChessSound('tap', soundEnabled);
     triggerHaptic('light', hapticsEnabled);
-    onStartPuzzle(puzzle);
+    const queued = pickNextPuzzleForLevel(PUZZLES, progress, puzzle.tier, puzzle.stage, new Set());
+    onStartPuzzle(queued);
   };
 
   return (
@@ -251,8 +262,8 @@ export function PuzzlesHubScreen({
             </svg>
           </div>
           <div className="puzzles-title-block">
-            <span className="puzzles-eyebrow">OnyxCoach</span>
-            <h1 className="puzzles-headline">Tactics</h1>
+            <span className="puzzles-eyebrow">OnyxCoach · {PUZZLES.length} Puzzles</span>
+            <h1 className="puzzles-headline">Puzzle Journey</h1>
           </div>
         </div>
 
@@ -271,18 +282,20 @@ export function PuzzlesHubScreen({
               className="tier-pill-dot"
               style={{ backgroundColor: frontierTierMeta.accent }}
             />
-            <span className="tier-pill-name">{frontierTierMeta.name}</span>
+            <span className="tier-pill-name">
+              {frontierTierMeta.name} Lv {frontierLevelMeta.level}
+            </span>
             <ChevronRight size={14} />
           </button>
 
-          <div className="pill-streak num-slashed" title="Puzzle Rating">
+          <div className="pill-streak num-slashed" title="Journey Points & Clean Streak">
             <Flame size={14} className="streak-flame" />
-            <span>{progress.puzzleRating}</span>
+            <span>{progress.totalPoints.toLocaleString('en-US')}</span>
           </div>
         </div>
       </header>
 
-      {/* Temporary Toast When Tapping Locked Stage or Landmark */}
+      {/* Temporary Toast When Tapping Locked Level or Landmark */}
       {lockedNotice && (
         <div className="adventure-toast" role="status" aria-live="polite">
           <Lock size={14} />
@@ -298,10 +311,10 @@ export function PuzzlesHubScreen({
               <Calendar size={13} />
               <span>Daily Challenge</span>
             </span>
-            <span className="daily-xp-pill mono">+35 XP</span>
+            <span className="daily-xp-pill mono">+35 Bonus Pts</span>
           </div>
           <p className="daily-copy">
-            Always unlocked. Play today’s featured tactical puzzle anytime or grind your sequential path below.
+            Solve puzzles cleanly and fast to fill your golden level bar and climb from Wood Level 1 to Obsidian Level 20.
           </p>
         </div>
 
@@ -319,9 +332,9 @@ export function PuzzlesHubScreen({
             <span>{dailyLoading ? 'Fetching Puzzle...' : 'Play Daily'}</span>
           </button>
           <div className="daily-meta-inline num-slashed">
-            <span>Streak: {progress.streak}d</span>
+            <span>Flame: {progress.puzzleStreak}</span>
             <span>·</span>
-            <span>{totalSolvedCount}/160 Cleared</span>
+            <span>{totalSolvedCount} Solved</span>
           </div>
         </div>
 
@@ -333,14 +346,10 @@ export function PuzzlesHubScreen({
         <CoachAvatar mood={totalSolvedCount > 0 ? 'excited' : 'calm'} size={44} />
         <div className="puzzle-coach-bubble">
           <strong className="puzzle-coach-title">
-            {totalSolvedCount === 0
-              ? `Begin at Wood Stage #1`
-              : `Next Up: ${frontierTierMeta.name} #${currentFrontierPuzzle.stage}`}
+            {frontierTierMeta.name} Level {frontierLevelMeta.level} ({progress.levelXp}/{frontierGoalXp} pts)
           </strong>
           <span className="puzzle-coach-sub">
-            {totalSolvedCount === 0
-              ? 'Each realm holds 20 handcrafted Stockfish puzzles. Clear stages 1 by 1 to push upward!'
-              : `${currentFrontierPuzzle.title} (${currentFrontierPuzzle.elo} Elo) · ${currentFrontierPuzzle.theme}`}
+            {remainingPoints} more pts to reach Level {frontierLevelMeta.globalIndex >= 159 ? 'Prestige' : frontierLevelMeta.level === 20 ? 1 : frontierLevelMeta.level + 1}! Fast clean solves add speed & streak bonuses.
           </span>
         </div>
       </section>
@@ -349,13 +358,16 @@ export function PuzzlesHubScreen({
       <div className="adventure-map-stack">
         {TIERS_ASCENDING_TOP_DOWN.map((tierMeta) => {
           const rawTierPuzzles = puzzlesByTier[tierMeta.id] || [];
-          // Render #20 at top down to #1 at bottom within each realm so climb goes naturally bottom -> top!
           const bottomUpPuzzles = [...rawTierPuzzles].reverse();
-          const solvedInTier = rawTierPuzzles.filter((p) => completedSet.has(p.id)).length;
-          const anyUnlockedInTier = rawTierPuzzles.some((p) =>
-            isPuzzleUnlocked(progress, p.tier, p.stage)
-          );
-          const isFrontierTier = frontierTierMeta.id === tierMeta.id;
+          const tierStartIdx = getPuzzleGlobalIndex(tierMeta.id, 1);
+          const tierEndIdx = tierStartIdx + rawTierPuzzles.length - 1;
+          const solvedInTier =
+            progress.prestige > 0
+              ? rawTierPuzzles.length
+              : Math.max(0, Math.min(rawTierPuzzles.length, maxUnlockedIndex - tierStartIdx));
+          const anyUnlockedInTier =
+            progress.prestige > 0 || maxUnlockedIndex >= tierStartIdx;
+          const isFrontierTier = frontierTierMeta.id === tierMeta.id && maxUnlockedIndex <= tierEndIdx;
 
           return (
             <section
@@ -386,8 +398,8 @@ export function PuzzlesHubScreen({
                     triggerHaptic('light', hapticsEnabled);
                     showToastNotice(
                       anyUnlockedInTier
-                        ? `${tierMeta.name} Realm (${tierMeta.eloRange}): ${solvedInTier}/20 cleared!`
-                        : `${tierMeta.name} Realm (${tierMeta.eloRange}) unlocks after clearing earlier tiers.`
+                        ? `${tierMeta.name} Realm (${tierMeta.eloRange}): ${solvedInTier}/20 levels completed!`
+                        : `${tierMeta.name} Realm (${tierMeta.eloRange}) unlocks as you earn points.`
                     );
                   }}
                   aria-label={`${tierMeta.name} Realm Landmark`}
@@ -442,7 +454,6 @@ export function PuzzlesHubScreen({
               >
                 <div className="stepping-checker-bg" aria-hidden="true" />
 
-                {/* Misty Cloud Veil for completely locked future realms (Chess.com style) */}
                 {!anyUnlockedInTier && (
                   <div className="realm-cloud-veil" aria-hidden="true">
                     <div className="cloud-puff c1" />
@@ -453,10 +464,11 @@ export function PuzzlesHubScreen({
 
                 <div className="stepping-column">
                   {bottomUpPuzzles.map((puzzle) => {
-                    const isSolved = completedSet.has(puzzle.id);
-                    const unlocked = isPuzzleUnlocked(progress, puzzle.tier, puzzle.stage);
-                    const isCurrent = puzzle.id === currentFrontierPuzzle.id;
                     const gIdx = getPuzzleGlobalIndex(puzzle.tier, puzzle.stage);
+                    const isLevelDone = progress.prestige > 0 || gIdx < maxUnlockedIndex;
+                    const unlocked = isPuzzleUnlocked(progress, puzzle.tier, puzzle.stage);
+                    const isCurrent = gIdx === maxUnlockedIndex && progress.prestige === 0;
+                    const levelGoal = getLevelGoalPoints(gIdx);
                     const shiftX = WINDING_X[(puzzle.stage - 1) % WINDING_X.length];
 
                     return (
@@ -470,35 +482,35 @@ export function PuzzlesHubScreen({
                         <button
                           ref={isCurrent ? activeStoneRef : undefined}
                           type="button"
-                          className={`diamond-stone ${isSolved ? 'solved' : ''} ${
+                          className={`diamond-stone ${isLevelDone ? 'solved' : ''} ${
                             isCurrent ? 'current' : ''
                           } ${!unlocked ? 'locked' : ''}`}
                           style={{
                             borderColor: isCurrent
-                              ? '#ffffff'
-                              : isSolved
+                              ? '#facc15'
+                              : isLevelDone
                                 ? '#22c55e'
                                 : unlocked
                                   ? tierMeta.accent
                                   : 'rgba(255,255,255,0.14)',
-                            background: isSolved
+                            background: isLevelDone
                               ? 'linear-gradient(145deg, #22c55e, #15803d)'
                               : isCurrent
-                                ? `linear-gradient(145deg, ${tierMeta.accent}, #27272a)`
+                                ? `linear-gradient(145deg, ${tierMeta.accent}, #1e2028)`
                                 : unlocked
                                   ? 'linear-gradient(145deg, #272932, #15171e)'
                                   : 'linear-gradient(145deg, #16181f, #0d0e13)'
                           }}
                           onClick={() => handleStoneClick(puzzle, unlocked)}
-                          aria-label={`${tierMeta.name} Stage ${puzzle.stage}: ${puzzle.title} (${
-                            isSolved ? 'Solved' : unlocked ? 'Active Stage' : 'Locked'
-                          })`}
+                          aria-label={`${tierMeta.name} Level ${puzzle.stage}: ${
+                            isLevelDone ? 'Completed' : unlocked ? 'Active Level' : 'Locked'
+                          }`}
                           data-stage-index={gIdx}
                         >
                           {isCurrent && <span className="diamond-pulse-ring" aria-hidden="true" />}
 
                           <span className="diamond-upright-content">
-                            {isSolved ? (
+                            {isLevelDone ? (
                               <Check size={20} strokeWidth={3.2} color="#ffffff" />
                             ) : !unlocked ? (
                               <Lock size={15} color="#71717a" />
@@ -509,7 +521,6 @@ export function PuzzlesHubScreen({
                             )}
                           </span>
 
-                          {/* Current Stage Active Coach Badge floating beside stone */}
                           {isCurrent && (
                             <span className="stone-active-marker" aria-hidden="true">
                               <Sparkles size={11} />
@@ -524,10 +535,14 @@ export function PuzzlesHubScreen({
                           onClick={() => handleStoneClick(puzzle, unlocked)}
                         >
                           <span className="stone-title">
-                            #{puzzle.stage} · {puzzle.title}
+                            Level {puzzle.stage} · {puzzle.title}
                           </span>
                           <span className="stone-meta num-slashed">
-                            {puzzle.theme} · {puzzle.elo}
+                            {isCurrent
+                              ? `${progress.levelXp}/${levelGoal} pts to Lv ${puzzle.stage + 1}`
+                              : isLevelDone
+                                ? `Completed · ${levelGoal} pts`
+                                : `Needs ${levelGoal} pts · ${puzzle.elo} Elo`}
                           </span>
                         </button>
                       </div>
@@ -540,40 +555,39 @@ export function PuzzlesHubScreen({
         })}
       </div>
 
-      {/* Sticky Jump Back to Current Stage Arrow (↑ / ↓ like Chess.com) */}
+      {/* Sticky Jump Back to Current Level Arrow */}
       {!activeStoneVisible && (
         <button
           type="button"
           className="jump-current-fab"
           onClick={scrollToActiveStone}
-          aria-label="Scroll back to current unlocked stage"
+          aria-label="Scroll back to active level"
         >
           {activeAboveView ? <ArrowUp size={18} /> : <ArrowDown size={18} />}
-          <span>Stage #{currentFrontierPuzzle.stage}</span>
+          <span>Level {frontierLevelMeta.level}</span>
         </button>
       )}
 
-      {/* Sticky Bottom Progress & Green Solve Bar (just above Floating Nav) */}
+      {/* Sticky Bottom Golden Journey Progress & Solve Bar */}
       <div className="puzzle-sticky-cta">
         <div className="puzzle-cta-meta">
-          <span className="puzzle-cta-tier" style={{ color: frontierTierMeta.accent }}>
+          <span className="puzzle-cta-tier" style={{ color: '#facc15' }}>
             <Crown size={14} />
             <span>
-              {frontierTierMeta.name} #{currentFrontierPuzzle.stage}
+              {frontierTierMeta.name} Lv {frontierLevelMeta.level} ({levelsClearedInTier}/20)
             </span>
           </span>
           <div className="puzzle-cta-bar-row">
             <div className="puzzle-cta-bar-track">
               <div
-                className="puzzle-cta-bar-fill"
+                className="puzzle-cta-bar-fill journey-gold-fill"
                 style={{
-                  backgroundColor: frontierTierMeta.accent,
-                  transform: `scaleX(${Math.max(0.05, frontierTierSolvedCount / 20)})`
+                  transform: `scaleX(${Math.max(0.06, frontierPct / 100)})`
                 }}
               />
             </div>
             <span className="puzzle-cta-counts num-slashed">
-              {frontierTierSolvedCount}/20
+              {progress.levelXp}/{frontierGoalXp}
             </span>
           </div>
         </div>
@@ -584,11 +598,18 @@ export function PuzzlesHubScreen({
           onClick={() => {
             playChessSound('tap', soundEnabled);
             triggerHaptic('light', hapticsEnabled);
-            onStartPuzzle(currentFrontierPuzzle);
+            const nextQueued = pickNextPuzzleForLevel(
+              PUZZLES,
+              progress,
+              frontierLevelMeta.tier,
+              frontierLevelMeta.level,
+              new Set()
+            );
+            onStartPuzzle(nextQueued);
           }}
         >
           <Play size={15} fill="currentColor" />
-          <span>Solve Puzzle</span>
+          <span>Solve Puzzles</span>
         </button>
       </div>
 
@@ -622,8 +643,12 @@ export function PuzzlesHubScreen({
             <div className="drawer-tier-list">
               {PUZZLE_TIERS.map((meta) => {
                 const list = puzzlesByTier[meta.id] || [];
-                const done = list.filter((p) => completedSet.has(p.id)).length;
-                const unlocked = list.some((p) => isPuzzleUnlocked(progress, p.tier, p.stage));
+                const tStart = getPuzzleGlobalIndex(meta.id, 1);
+                const done =
+                  progress.prestige > 0
+                    ? list.length
+                    : Math.max(0, Math.min(list.length, maxUnlockedIndex - tStart));
+                const unlocked = progress.prestige > 0 || maxUnlockedIndex >= tStart;
                 const isFrontier = meta.id === frontierTierMeta.id;
                 return (
                   <button

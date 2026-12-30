@@ -273,7 +273,7 @@ export function SettingsScreen({
           <div className="reset-row">
             <div className="reset-copy">
               <strong>Puzzle Adventure Progress</strong>
-              <span className="num-slashed">{completedCount} of 160 stages cleared</span>
+              <span className="num-slashed">{completedCount} puzzles solved across 160-level Journey</span>
             </div>
 
             {!confirmReset ? (
@@ -313,7 +313,7 @@ export function SettingsScreen({
 
         <footer className="settings-footer-note">
           <Sparkles size={14} />
-          <span>OnyxCoach · Offline Analysis & 160-Stage Training Ready</span>
+          <span>OnyxCoach · Offline Analysis & 492-Puzzle Journey Ready</span>
         </footer>
       </main>
     </div>

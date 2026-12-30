@@ -4,9 +4,36 @@ import type { PuzzleProgressState, PuzzleTierId, PuzzleTierMeta, TrainingPuzzle 
 
 const STORAGE_KEY = 'onyxcoach_puzzle_progress_v1';
 
+export const TIER_ORDER: PuzzleTierId[] = [
+  'wood',
+  'iron',
+  'bronze',
+  'silver',
+  'gold',
+  'platinum',
+  'diamond',
+  'obsidian'
+];
+
+const TIER_BASE_PAYOUTS: Record<PuzzleTierId, [number, number, number]> = {
+  wood: [15, 20, 25],
+  iron: [16, 21, 26],
+  bronze: [18, 23, 28],
+  silver: [19, 25, 31],
+  gold: [20, 27, 33],
+  platinum: [22, 29, 35],
+  diamond: [23, 30, 37],
+  obsidian: [24, 30, 39]
+};
+
 const DEFAULT_PROGRESS: PuzzleProgressState = {
   completedIds: [],
   maxUnlockedIndex: 0,
+  levelXp: 0,
+  totalPoints: 0,
+  puzzleStreak: 0,
+  bestStreak: 0,
+  prestige: 0,
   puzzleRating: 480,
   xp: 0,
   streak: 0,
@@ -30,6 +57,63 @@ function yesterdayIsoDate(): string {
   return `${y}-${m}-${d}`;
 }
 
+export function getPuzzleGlobalIndex(tier: PuzzleTierId, stage: number): number {
+  if (stage <= 0) return -1;
+  const clampedStage = Math.max(1, Math.min(20, stage));
+  const tierIndex = TIER_ORDER.indexOf(tier);
+  return tierIndex >= 0 ? tierIndex * 20 + (clampedStage - 1) : -1;
+}
+
+export function getLevelMetaFromGlobalIndex(globalIndex: number): {
+  tier: PuzzleTierId;
+  level: number;
+  globalIndex: number;
+} {
+  const clamped = Math.max(0, Math.min(159, Math.floor(globalIndex)));
+  const tierIdx = Math.floor(clamped / 20);
+  const level = (clamped % 20) + 1;
+  return {
+    tier: TIER_ORDER[tierIdx] || 'wood',
+    level,
+    globalIndex: clamped
+  };
+}
+
+/**
+ * Points required to fill the bar and complete a specific level (0..159).
+ * Early Wood levels take ~3 clean solves (45..100 pts) and gradually scale
+ * through Iron..Obsidian (~4-10 puzzles per level), matching Chess.com's pace.
+ */
+export function getLevelGoalPoints(globalIndex: number): number {
+  const clamped = Math.max(0, Math.min(159, Math.floor(globalIndex)));
+  const tierIdx = Math.floor(clamped / 20);
+  const levelInTier = (clamped % 20) + 1; // 1..20
+  return Math.round(45 + tierIdx * 24 + (levelInTier - 1) * (3 + tierIdx * 0.8));
+}
+
+export function resolveMaxUnlockedIndex(state: PuzzleProgressState): number {
+  let maxIdx =
+    typeof state.maxUnlockedIndex === 'number' && Number.isFinite(state.maxUnlockedIndex)
+      ? state.maxUnlockedIndex
+      : 0;
+
+  // Backwards migration ONLY if legacy state had completedIds without any totalPoints tracked yet
+  if ((typeof state.totalPoints !== 'number' || state.totalPoints === 0) && state.completedIds.length > 0 && maxIdx === 0) {
+    for (const id of state.completedIds) {
+      const dash = id.lastIndexOf('-');
+      if (dash > 0) {
+        const tier = id.slice(0, dash) as PuzzleTierId;
+        const stage = Number(id.slice(dash + 1));
+        const idx = getPuzzleGlobalIndex(tier, stage);
+        if (idx >= maxIdx) {
+          maxIdx = idx + 1;
+        }
+      }
+    }
+  }
+  return Math.min(159, Math.max(0, Math.floor(maxIdx)));
+}
+
 export function loadPuzzleProgress(): PuzzleProgressState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -40,23 +124,57 @@ export function loadPuzzleProgress(): PuzzleProgressState {
     const completedIds = Array.isArray(parsed.completedIds)
       ? parsed.completedIds.filter((x) => typeof x === 'string')
       : [];
+
+    const legacyXp =
+      typeof parsed.xp === 'number' && Number.isFinite(parsed.xp) ? Math.max(0, Math.round(parsed.xp)) : 0;
+    const totalPoints =
+      typeof parsed.totalPoints === 'number' && Number.isFinite(parsed.totalPoints)
+        ? Math.max(0, Math.round(parsed.totalPoints))
+        : legacyXp;
+
     const baseState: PuzzleProgressState = {
       completedIds,
       maxUnlockedIndex:
         typeof parsed.maxUnlockedIndex === 'number' && Number.isFinite(parsed.maxUnlockedIndex)
-          ? Math.max(0, Math.floor(parsed.maxUnlockedIndex))
+          ? Math.max(0, Math.min(159, Math.floor(parsed.maxUnlockedIndex)))
           : 0,
-      puzzleRating: typeof parsed.puzzleRating === 'number' && Number.isFinite(parsed.puzzleRating)
-        ? Math.max(250, Math.min(3200, Math.round(parsed.puzzleRating)))
-        : DEFAULT_PROGRESS.puzzleRating,
-      xp: typeof parsed.xp === 'number' && Number.isFinite(parsed.xp) ? Math.max(0, Math.round(parsed.xp)) : 0,
-      streak: typeof parsed.streak === 'number' && Number.isFinite(parsed.streak) ? Math.max(0, Math.round(parsed.streak)) : 0,
+      levelXp:
+        typeof parsed.levelXp === 'number' && Number.isFinite(parsed.levelXp)
+          ? Math.max(0, Math.round(parsed.levelXp))
+          : 0,
+      totalPoints,
+      puzzleStreak:
+        typeof parsed.puzzleStreak === 'number' && Number.isFinite(parsed.puzzleStreak)
+          ? Math.max(0, Math.round(parsed.puzzleStreak))
+          : 0,
+      bestStreak:
+        typeof parsed.bestStreak === 'number' && Number.isFinite(parsed.bestStreak)
+          ? Math.max(0, Math.round(parsed.bestStreak))
+          : 0,
+      prestige:
+        typeof parsed.prestige === 'number' && Number.isFinite(parsed.prestige)
+          ? Math.max(0, Math.floor(parsed.prestige))
+          : 0,
+      puzzleRating:
+        typeof parsed.puzzleRating === 'number' && Number.isFinite(parsed.puzzleRating)
+          ? Math.max(250, Math.min(3200, Math.round(parsed.puzzleRating)))
+          : DEFAULT_PROGRESS.puzzleRating,
+      xp: totalPoints,
+      streak:
+        typeof parsed.streak === 'number' && Number.isFinite(parsed.streak)
+          ? Math.max(0, Math.round(parsed.streak))
+          : 0,
       lastSolvedDate: typeof parsed.lastSolvedDate === 'string' ? parsed.lastSolvedDate : null,
       selectedTier: validTier
     };
+
+    const resolvedIdx = resolveMaxUnlockedIndex(baseState);
+    const goal = getLevelGoalPoints(resolvedIdx);
+
     return {
       ...baseState,
-      maxUnlockedIndex: resolveMaxUnlockedIndex(baseState)
+      maxUnlockedIndex: resolvedIdx,
+      levelXp: Math.min(goal - 1, baseState.levelXp)
     };
   } catch {
     return { ...DEFAULT_PROGRESS };
@@ -83,63 +201,124 @@ export function getRankTierForRating(rating: number): PuzzleTierMeta {
 export interface SolveOutcome {
   next: PuzzleProgressState;
   xpGained: number;
+  basePoints: number;
+  speedBonus: number;
+  streakBonus: number;
+  cleanBonus: number;
   ratingDelta: number;
+  prevLevelIndex: number;
+  prevLevelXp: number;
+  prevLevelGoal: number;
+  newLevelIndex: number;
+  newLevelXp: number;
+  newLevelGoal: number;
+  leveledUp: boolean;
+  leveledUpCount: number;
   promotedFrom?: PuzzleTierId;
   promotedTo?: PuzzleTierId;
   firstTimeClear: boolean;
+}
+
+export function computePuzzleBasePayout(puzzle: TrainingPuzzle): number {
+  const [easy, medium, hard] = TIER_BASE_PAYOUTS[puzzle.tier] || [15, 20, 25];
+  if (puzzle.solution.length >= 5) return hard;
+  if (puzzle.solution.length >= 3) return medium;
+  return easy;
 }
 
 export function recordPuzzleSolve(
   state: PuzzleProgressState,
   puzzle: TrainingPuzzle,
   usedHints: number,
-  wrongMoves: number
+  wrongMoves: number,
+  elapsedSec = 12
 ): SolveOutcome {
   const firstTimeClear = !state.completedIds.includes(puzzle.id);
   const cleanSolve = usedHints === 0 && wrongMoves === 0;
-  const baseXp = cleanSolve ? 20 : Math.max(6, 16 - usedHints * 3 - wrongMoves * 2);
-  const xpGained = firstTimeClear ? baseXp : Math.max(4, Math.round(baseXp / 2));
 
-  // Elo adjustment scaled gently so clean solves reward real rating progress
+  const baseRaw = puzzle.id.startsWith('daily-') ? 35 : computePuzzleBasePayout(puzzle);
+  const basePoints = cleanSolve
+    ? baseRaw
+    : Math.max(8, Math.round(baseRaw * 0.55) - usedHints * 2);
+
+  const speedBonus = !cleanSolve
+    ? 0
+    : elapsedSec <= 8
+      ? 5
+      : elapsedSec <= 16
+        ? 3
+        : elapsedSec <= 28
+          ? 1
+          : 0;
+
+  const nextPuzzleStreak = cleanSolve ? state.puzzleStreak + 1 : 0;
+  const streakBonus = cleanSolve ? Math.min(10, Math.max(0, state.puzzleStreak) * 2) : 0;
+  const cleanBonus = cleanSolve ? 2 : 0;
+
+  const xpGained = basePoints + speedBonus + streakBonus + cleanBonus;
+
+  // Elo adjustment
   const expected = 1 / (1 + Math.pow(10, (puzzle.elo - state.puzzleRating) / 400));
-  const rawGain = Math.round(32 * (1 - expected));
+  const rawGain = Math.round(28 * (1 - expected));
   let ratingDelta = cleanSolve
-    ? Math.max(10, rawGain + 4)
-    : Math.max(2, Math.round(Math.max(4, rawGain) / (1 + usedHints + wrongMoves)));
-
+    ? Math.max(8, rawGain + 4)
+    : Math.max(1, Math.round(Math.max(4, rawGain) / (1 + usedHints + wrongMoves)));
   if (!firstTimeClear) {
     ratingDelta = Math.max(1, Math.round(ratingDelta / 3));
   }
 
-  const prevTier = getRankTierForRating(state.puzzleRating);
   const nextRating = Math.min(3000, state.puzzleRating + ratingDelta);
-  const nextTier = getRankTierForRating(nextRating);
 
   const today = todayIsoDate();
   const yest = yesterdayIsoDate();
-  let nextStreak = state.streak;
+  let nextDailyStreak = state.streak;
   if (state.lastSolvedDate === today) {
-    nextStreak = Math.max(1, state.streak);
+    nextDailyStreak = Math.max(1, state.streak);
   } else if (state.lastSolvedDate === yest) {
-    nextStreak = state.streak + 1;
+    nextDailyStreak = state.streak + 1;
   } else {
-    nextStreak = 1;
+    nextDailyStreak = 1;
   }
 
+  const prevLevelIndex = resolveMaxUnlockedIndex(state);
+  const prevLevelXp = state.levelXp;
+  const prevLevelGoal = getLevelGoalPoints(prevLevelIndex);
+
+  let nextLevelIndex = prevLevelIndex;
+  let nextLevelXp = prevLevelXp + xpGained;
+  let nextPrestige = state.prestige;
+  let leveledUpCount = 0;
+
+  while (nextLevelXp >= getLevelGoalPoints(nextLevelIndex)) {
+    nextLevelXp -= getLevelGoalPoints(nextLevelIndex);
+    leveledUpCount++;
+    if (nextLevelIndex < 159) {
+      nextLevelIndex++;
+    } else {
+      nextPrestige++;
+      nextLevelIndex = 0;
+    }
+  }
+
+  const prevTier = getLevelMetaFromGlobalIndex(prevLevelIndex).tier;
+  const nextTier = getLevelMetaFromGlobalIndex(nextLevelIndex).tier;
+
   const nextCompleted = firstTimeClear ? [...state.completedIds, puzzle.id] : state.completedIds;
-  const currentUnlocked = resolveMaxUnlockedIndex(state);
-  const solvedIdx = getPuzzleGlobalIndex(puzzle.tier, puzzle.stage);
-  const nextUnlocked =
-    solvedIdx >= 0 ? Math.min(159, Math.max(currentUnlocked, solvedIdx + 1)) : currentUnlocked;
+  const nextTotalPoints = state.totalPoints + xpGained;
 
   const next: PuzzleProgressState = {
     completedIds: nextCompleted,
-    maxUnlockedIndex: nextUnlocked,
+    maxUnlockedIndex: nextLevelIndex,
+    levelXp: nextLevelXp,
+    totalPoints: nextTotalPoints,
+    puzzleStreak: nextPuzzleStreak,
+    bestStreak: Math.max(state.bestStreak, nextPuzzleStreak),
+    prestige: nextPrestige,
     puzzleRating: nextRating,
-    xp: state.xp + xpGained,
-    streak: nextStreak,
+    xp: nextTotalPoints,
+    streak: nextDailyStreak,
     lastSolvedDate: today,
-    selectedTier: puzzle.tier !== 'wood' || state.selectedTier === 'wood' ? puzzle.tier : state.selectedTier
+    selectedTier: nextTier
   };
 
   savePuzzleProgress(next);
@@ -147,11 +326,92 @@ export function recordPuzzleSolve(
   return {
     next,
     xpGained,
+    basePoints,
+    speedBonus,
+    streakBonus,
+    cleanBonus,
     ratingDelta,
-    promotedFrom: prevTier.id !== nextTier.id ? prevTier.id : undefined,
-    promotedTo: prevTier.id !== nextTier.id ? nextTier.id : undefined,
+    prevLevelIndex,
+    prevLevelXp,
+    prevLevelGoal,
+    newLevelIndex: nextLevelIndex,
+    newLevelXp: nextLevelXp,
+    newLevelGoal: getLevelGoalPoints(nextLevelIndex),
+    leveledUp: leveledUpCount > 0,
+    leveledUpCount,
+    promotedFrom: prevTier !== nextTier ? prevTier : undefined,
+    promotedTo: prevTier !== nextTier ? nextTier : undefined,
     firstTimeClear
   };
+}
+
+export function resetSessionStreakOnMiss(state: PuzzleProgressState): PuzzleProgressState {
+  if (state.puzzleStreak === 0) return state;
+  const next = { ...state, puzzleStreak: 0 };
+  savePuzzleProgress(next);
+  return next;
+}
+
+export function isPuzzleUnlocked(
+  state: PuzzleProgressState,
+  tier: PuzzleTierId,
+  stage: number
+): boolean {
+  if (stage <= 0) return true; // Daily challenge is always unlocked
+  if (state.prestige > 0) return true;
+  const idx = getPuzzleGlobalIndex(tier, stage);
+  if (idx < 0) return true;
+  return idx <= resolveMaxUnlockedIndex(state);
+}
+
+export function pickNextPuzzleForLevel(
+  allPuzzles: TrainingPuzzle[],
+  state: PuzzleProgressState,
+  targetTier: PuzzleTierId,
+  targetStage: number,
+  excludeIds: Set<string>
+): TrainingPuzzle {
+  const completedSet = new Set(state.completedIds);
+  const tierMeta = TIER_MAP[targetTier] || TIER_MAP.wood;
+  const stageFraction = (Math.max(1, Math.min(20, targetStage)) - 1) / 19;
+  const targetElo = Math.round(tierMeta.minElo + (tierMeta.maxElo - tierMeta.minElo) * stageFraction);
+
+  const tierPool = allPuzzles.filter((p) => p.tier === targetTier);
+
+  // 1. Prefer exact stage core puzzle if unsolved & not excluded
+  const exactCore = tierPool.find(
+    (p) => p.stage === targetStage && !completedSet.has(p.id) && !excludeIds.has(p.id)
+  );
+  if (exactCore) return exactCore;
+
+  // 2. Any unsolved puzzle in the tier not excluded, ranked by closeness to targetElo & core before variants
+  const unsolvedInTier = tierPool
+    .filter((p) => !completedSet.has(p.id) && !excludeIds.has(p.id))
+    .sort((a, b) => {
+      const scoreA = Math.abs(a.elo - targetElo) + (a.variant && a.variant !== 'core' ? 40 : 0);
+      const scoreB = Math.abs(b.elo - targetElo) + (b.variant && b.variant !== 'core' ? 40 : 0);
+      return scoreA - scoreB;
+    });
+  if (unsolvedInTier.length > 0) return unsolvedInTier[0];
+
+  // 3. Any unsolved puzzle in adjacent tier (so player keeps getting fresh puzzles!)
+  const anyUnsolved = allPuzzles
+    .filter((p) => !completedSet.has(p.id) && !excludeIds.has(p.id))
+    .sort((a, b) => Math.abs(a.elo - targetElo) - Math.abs(b.elo - targetElo));
+  if (anyUnsolved.length > 0) return anyUnsolved[0];
+
+  // 4. Fallback inside tier (excluding just-played IDs) if the entire 480+ puzzle bank has been beaten
+  const nonRepeated = tierPool.filter((p) => !excludeIds.has(p.id));
+  if (nonRepeated.length > 0) {
+    return nonRepeated[Math.floor(Math.random() * nonRepeated.length)];
+  }
+  return tierPool[0] || allPuzzles[0];
+}
+
+export function resetPuzzleProgress(): PuzzleProgressState {
+  const fresh: PuzzleProgressState = { ...DEFAULT_PROGRESS };
+  savePuzzleProgress(fresh);
+  return fresh;
 }
 
 export function buildDailyTrainingPuzzle(raw: {
@@ -167,7 +427,6 @@ export function buildDailyTrainingPuzzle(raw: {
     const verboseMoves = parser.history({ verbose: true });
     if (verboseMoves.length === 0) return null;
 
-    // Ensure odd number of plies so puzzle ends on player's decisive move
     const clipped = verboseMoves.length % 2 === 1 ? verboseMoves : verboseMoves.slice(0, -1);
     if (clipped.length === 0) return null;
 
@@ -204,54 +463,3 @@ export function buildDailyTrainingPuzzle(raw: {
     return null;
   }
 }
-
-export const TIER_ORDER: PuzzleTierId[] = [
-  'wood',
-  'iron',
-  'bronze',
-  'silver',
-  'gold',
-  'platinum',
-  'diamond',
-  'obsidian'
-];
-
-export function getPuzzleGlobalIndex(tier: PuzzleTierId, stage: number): number {
-  if (stage <= 0) return -1;
-  const tierIndex = TIER_ORDER.indexOf(tier);
-  return tierIndex >= 0 ? tierIndex * 20 + (stage - 1) : -1;
-}
-
-export function resolveMaxUnlockedIndex(state: PuzzleProgressState): number {
-  let maxIdx = typeof state.maxUnlockedIndex === 'number' ? state.maxUnlockedIndex : 0;
-  for (const id of state.completedIds) {
-    const dash = id.lastIndexOf('-');
-    if (dash > 0) {
-      const tier = id.slice(0, dash) as PuzzleTierId;
-      const stage = Number(id.slice(dash + 1));
-      const idx = getPuzzleGlobalIndex(tier, stage);
-      if (idx >= maxIdx) {
-        maxIdx = idx + 1;
-      }
-    }
-  }
-  return Math.min(159, Math.max(0, maxIdx));
-}
-
-export function isPuzzleUnlocked(
-  state: PuzzleProgressState,
-  tier: PuzzleTierId,
-  stage: number
-): boolean {
-  if (stage <= 0) return true; // Daily challenge is always unlocked
-  const idx = getPuzzleGlobalIndex(tier, stage);
-  if (idx < 0) return true;
-  return idx <= resolveMaxUnlockedIndex(state);
-}
-
-export function resetPuzzleProgress(): PuzzleProgressState {
-  const fresh: PuzzleProgressState = { ...DEFAULT_PROGRESS };
-  savePuzzleProgress(fresh);
-  return fresh;
-}
-

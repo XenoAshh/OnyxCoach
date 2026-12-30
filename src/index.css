@@ -3090,3 +3090,437 @@ a:focus-visible,
   color: var(--text-muted);
   padding: 8px 0;
 }
+
+/* ===================== CHESS.COM PUZZLE JOURNEY SOLVE SCREEN ===================== */
+.journey-gold-fill {
+  background: linear-gradient(90deg, #eab308 0%, #facc15 65%, #fef08a 100%);
+  box-shadow: 0 0 10px rgba(250, 204, 21, 0.45);
+}
+
+.journey-solve-shell {
+  min-height: 100svh;
+  width: min(100%, 620px);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.journey-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 28;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px var(--page-x);
+  background: #050609;
+  border-bottom: 1px solid hsla(0, 0%, 100%, 0.1);
+}
+
+.journey-topbar-center {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mini-level-diamond {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  transform: rotate(45deg);
+  border: 2px solid;
+  background: #141720;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.75rem;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+
+.mini-level-diamond > span {
+  transform: rotate(-45deg);
+}
+
+.journey-topbar-titles {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.journey-title {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.journey-sub {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.journey-solve-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px var(--page-x) 8px;
+}
+
+/* Coach Speech Bubble directly above board (Chess.com mobile layout) */
+.journey-coach-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.journey-coach-avatar {
+  flex-shrink: 0;
+}
+
+.journey-speech-bubble {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  padding: 11px 14px;
+  border-radius: 16px 16px 16px 4px;
+  background: #f8fafc;
+  color: #09090b;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+
+.journey-coach-row.wrong .journey-speech-bubble {
+  background: #fff1f2;
+  border: 1.5px solid #fb7185;
+}
+
+.journey-coach-row.solved .journey-speech-bubble {
+  background: #f0fdf4;
+  border: 1.5px solid #4ade80;
+}
+
+.journey-speech-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 3px;
+}
+
+.journey-turn-square {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.journey-turn-square.white {
+  background: #ffffff;
+  border: 1.5px solid #09090b;
+}
+
+.journey-turn-square.black {
+  background: #09090b;
+}
+
+.journey-speech-title {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: #09090b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.journey-theme-tag {
+  margin-left: auto;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #475569;
+  background: rgba(15, 23, 42, 0.08);
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.journey-points-pill {
+  margin-left: auto;
+  font-size: 0.76rem;
+  font-weight: 900;
+  color: #15803d;
+  background: #dcfce7;
+  padding: 2px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.journey-speech-copy {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.38;
+  color: #27272a;
+  font-weight: 500;
+}
+
+.journey-inline-undo {
+  margin-top: 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: none;
+  background: #e11d48;
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.journey-board-box .board-stage {
+  padding: 0;
+}
+
+.journey-board-box .eval-bar-vertical {
+  display: none;
+}
+
+/* Points, Flame, Timer & Animated Golden Progress Bar below Board */
+.journey-progress-dock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: linear-gradient(155deg, rgba(24, 27, 36, 0.94), rgba(11, 13, 18, 0.98));
+  border: 1px solid hsla(0, 0%, 100%, 0.12);
+}
+
+.journey-metrics-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.journey-score-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.journey-score-big {
+  font-size: 1.55rem;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+  line-height: 1;
+}
+
+.journey-flame-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: #facc15;
+}
+
+.flame-glyph {
+  color: #fb923c;
+  fill: #facc15;
+}
+
+.floating-gain-pop {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.18);
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  color: #fde047;
+  font-size: 0.8rem;
+  font-weight: 900;
+  animation: gainPopUp 420ms var(--ease-liquid);
+}
+
+@keyframes gainPopUp {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.84);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(0, -2px, 0) scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.journey-clock-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.evaluating-dot {
+  color: #facc15;
+  font-size: 0.8rem;
+}
+
+.journey-bar-shell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.journey-bar-track {
+  position: relative;
+  flex: 1;
+  height: 14px;
+  border-radius: 999px;
+  background: #22252e;
+  border: 1px solid hsla(0, 0%, 100%, 0.08);
+  overflow: hidden;
+}
+
+.journey-bar-fill {
+  position: relative;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #eab308 0%, #facc15 62%, #fef08a 100%);
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.42);
+  transition: width 540ms var(--ease-liquid);
+}
+
+.journey-bar-fill.is-gaining::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.55) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  animation: xpShimmer 720ms ease-out;
+}
+
+@keyframes xpShimmer {
+  from {
+    transform: translate3d(-100%, 0, 0);
+  }
+  to {
+    transform: translate3d(160%, 0, 0);
+  }
+}
+
+.journey-target-diamond {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  transform: rotate(45deg);
+  background: linear-gradient(145deg, #2d323e, #191c24);
+  border: 2px solid hsla(0, 0%, 100%, 0.35);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: transform 280ms var(--ease-liquid), border-color 240ms ease;
+}
+
+.journey-target-diamond.is-celebrating {
+  border-color: #facc15;
+  background: linear-gradient(145deg, #facc15, #ca8a04);
+  transform: rotate(45deg) scale(1.18);
+  box-shadow: 0 0 20px rgba(250, 204, 21, 0.65);
+}
+
+.journey-target-num {
+  transform: rotate(-45deg);
+  font-size: 0.88rem;
+  font-weight: 900;
+  color: #ffffff;
+}
+
+.journey-target-diamond.is-celebrating .journey-target-num {
+  color: #09090b;
+}
+
+.levelup-burst {
+  position: absolute;
+  top: -12px;
+  right: -12px;
+  transform: rotate(-45deg);
+  color: #fef08a;
+  animation: gainPopUp 480ms var(--ease-liquid);
+}
+
+.journey-bar-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.rankup-chip {
+  color: #4ade80;
+  font-weight: 800;
+}
+
+/* Bottom 3-button controls matching Chess.com Puzzles */
+.journey-bottom-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 8px var(--page-x) calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid hsla(0, 0%, 100%, 0.08);
+  background: #06070b;
+}
+
+.journey-action-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 46px;
+  padding: 0 10px;
+  border-radius: 13px;
+  border: 1px solid hsla(0, 0%, 100%, 0.1);
+  background: #141720;
+  color: var(--text-secondary);
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 140ms var(--ease-liquid), background-color 150ms ease;
+}
+
+.journey-action-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.journey-action-btn:not(:disabled):active {
+  transform: scale(0.96);
+}
+
+.journey-action-next {
+  background: linear-gradient(180deg, #81b64c 0%, #5d9932 100%);
+  border-color: #96cb60;
+  color: #ffffff;
+  font-weight: 800;
+}
+

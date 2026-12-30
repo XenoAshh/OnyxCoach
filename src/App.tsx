@@ -15,8 +15,11 @@ import {
 import { apiUrl } from './engine/apiConfig';
 import {
   buildDailyTrainingPuzzle,
+  getLevelMetaFromGlobalIndex,
   loadPuzzleProgress,
+  pickNextPuzzleForLevel,
   resetPuzzleProgress,
+  resolveMaxUnlockedIndex,
   savePuzzleProgress
 } from './engine/puzzleProgress';
 import { HomeScreen } from './components/HomeScreen';
@@ -181,12 +184,9 @@ export function App() {
     }
   };
 
-  const activePuzzleIndex = useMemo(
-    () => (activePuzzle ? PUZZLES.findIndex((p) => p.id === activePuzzle.id) : -1),
-    [activePuzzle]
-  );
-
-  const hasNextPuzzle = activePuzzleIndex >= 0 && activePuzzleIndex + 1 < PUZZLES.length;
+  const latestProgressRef = useRef(puzzleProgress);
+  latestProgressRef.current = puzzleProgress;
+  const sessionPlayedRef = useRef<Set<string>>(new Set());
 
   const showFloatingNav =
     (activeTab === 'review' && screen === 'home') ||
@@ -273,7 +273,9 @@ export function App() {
             saveAppSettings(next);
           }}
           onResetProgress={() => {
+            sessionPlayedRef.current.clear();
             const fresh = resetPuzzleProgress();
+            latestProgressRef.current = fresh;
             setPuzzleProgress(fresh);
             setActivePuzzle(null);
           }}
@@ -284,16 +286,30 @@ export function App() {
           progress={puzzleProgress}
           settings={appSettings}
           analyzer={puzzleAnalyzer}
-          hasNextPuzzle={hasNextPuzzle}
-          onProgressUpdated={setPuzzleProgress}
+          hasNextPuzzle={true}
+          onProgressUpdated={(next) => {
+            latestProgressRef.current = next;
+            setPuzzleProgress(next);
+          }}
           onNextPuzzle={() => {
-            if (hasNextPuzzle) {
-              const nextP = PUZZLES[activePuzzleIndex + 1];
-              setActivePuzzle(nextP);
-              handleSelectTier(nextP.tier);
-            }
+            const curState = latestProgressRef.current;
+            sessionPlayedRef.current.add(activePuzzle.id);
+            const idx = resolveMaxUnlockedIndex(curState);
+            const meta = getLevelMetaFromGlobalIndex(idx);
+            const nextP = pickNextPuzzleForLevel(
+              PUZZLES,
+              curState,
+              meta.tier,
+              meta.level,
+              sessionPlayedRef.current
+            );
+            setActivePuzzle(nextP);
           }}
           onBackToPath={() => setActivePuzzle(null)}
+          onOpenSettings={() => {
+            setActivePuzzle(null);
+            setActiveTab('settings');
+          }}
         />
       ) : (
         <PuzzlesHubScreen
@@ -303,7 +319,10 @@ export function App() {
           soundEnabled={appSettings.soundEnabled}
           hapticsEnabled={appSettings.hapticsEnabled}
           onSelectTier={handleSelectTier}
-          onStartPuzzle={(p) => setActivePuzzle(p)}
+          onStartPuzzle={(p) => {
+            sessionPlayedRef.current.add(p.id);
+            setActivePuzzle(p);
+          }}
           onLaunchDaily={handleLaunchDaily}
         />
       )}

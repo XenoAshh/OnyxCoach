@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  ArrowRight,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Flame,
   Lightbulb,
   RotateCcw,
+  Settings,
   Sparkles
 } from 'lucide-react';
 import { Chess, type Square } from 'chess.js';
@@ -19,8 +19,14 @@ import { TIER_MAP } from '../data/puzzles';
 import { StockfishAnalyzer } from '../engine/stockfishWorker';
 import { extractMotifs, uciToMoveObj, uciToSan } from '../engine/motifAnalyzer';
 import { generateCoachCopy } from '../engine/coachTemplates';
-import { evalToWinProb, formatEvalLabel } from '../engine/winProb';
-import { recordPuzzleSolve, type SolveOutcome } from '../engine/puzzleProgress';
+import {
+  getLevelGoalPoints,
+  getLevelMetaFromGlobalIndex,
+  recordPuzzleSolve,
+  resetSessionStreakOnMiss,
+  resolveMaxUnlockedIndex,
+  type SolveOutcome
+} from '../engine/puzzleProgress';
 import { ChessBoard } from './ChessBoard';
 import { ChessPieceSvg } from './ChessPieces';
 import { CoachAvatar } from './CoachAvatar';
@@ -41,6 +47,16 @@ function buildReplayFens(startFen: string, solution: string[]): string[] {
   return fens;
 }
 
+function formatClock(totalSeconds: number): string {
+  const mins = Math.floor(totalSeconds / 60);
+  const secs = totalSeconds % 60;
+  return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+}
+
+function formatPoints(pts: number): string {
+  return Math.max(0, Math.round(pts)).toLocaleString('en-US');
+}
+
 export function PuzzleSolveScreen({
   puzzle,
   progress,
@@ -49,7 +65,8 @@ export function PuzzleSolveScreen({
   hasNextPuzzle,
   onProgressUpdated,
   onNextPuzzle,
-  onBackToPath
+  onBackToPath,
+  onOpenSettings
 }: {
   puzzle: TrainingPuzzle;
   progress: PuzzleProgressState;
@@ -59,12 +76,13 @@ export function PuzzleSolveScreen({
   onProgressUpdated: (next: PuzzleProgressState) => void;
   onNextPuzzle: () => void;
   onBackToPath: () => void;
+  onOpenSettings: () => void;
 }) {
   const tier = TIER_MAP[puzzle.tier];
   const solverColor = useMemo<'w' | 'b'>(() => new Chess(puzzle.fen).turn(), [puzzle.fen]);
   const flipped = solverColor === 'b';
 
-  const [stepIndex, setStepIndex] = useState(0); // Current ply index inside puzzle.solution (player moves on even indices)
+  const [stepIndex, setStepIndex] = useState(0);
   const [currentFen, setCurrentFen] = useState(puzzle.fen);
   const [lastMove, setLastMove] = useState<{ from: string; to: string } | null>(
     puzzle.setupUci
@@ -72,8 +90,12 @@ export function PuzzleSolveScreen({
       : null
   );
 
+  // Elapsed timer per puzzle (drives speed bonus like Chess.com 0:11)
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const solveStartRef = useRef<number>(Date.now());
+
   // Coaching & Socratic feedback state
-  const [hintTier, setHintTier] = useState<0 | 1 | 2 | 3>(0); // 0=none, 1=nudge, 2=focusSquare, 3=revealed
+  const [hintTier, setHintTier] = useState<0 | 1 | 2 | 3>(0);
   const [wrongCount, setWrongCount] = useState(0);
   const [wrongState, setWrongState] = useState<{
     playedSan: string;
@@ -81,29 +103,51 @@ export function PuzzleSolveScreen({
     headline: string;
     explanation: string;
     refuteArrow: BoardArrow | null;
-    evalPercent: number;
-    evalLabel: string;
   } | null>(null);
   const [evaluatingWrong, setEvaluatingWrong] = useState(false);
 
-  // Promotion chooser when moving pawn to last rank
   const [pendingPromo, setPendingPromo] = useState<{ from: string; to: string } | null>(null);
 
-  // Solved & post-solve walkthrough
+  // Solved & animated Journey Points Bar state
   const [solved, setSolved] = useState(false);
   const [solveOutcome, setSolveOutcome] = useState<SolveOutcome | null>(null);
   const [replayIndex, setReplayIndex] = useState(0);
-  const [liveEval, setLiveEval] = useState<{ percent: number; label: string }>({
-    percent: solverColor === 'w' ? 78 : 22,
-    label: solverColor === 'w' ? '+3.2' : '-3.2'
+
+  // Animated progress bar visual state (supports two-stage fill -> 100% -> level up overflow -> new%)
+  const activeGlobalIdx = resolveMaxUnlockedIndex(progress);
+  const [barState, setBarState] = useState<{
+    displayLevelIdx: number;
+    fillPct: number;
+    displayLevelXp: number;
+    goalXp: number;
+    celebrating: boolean;
+    gaining: boolean;
+  }>(() => {
+    const goal = getLevelGoalPoints(activeGlobalIdx);
+    return {
+      displayLevelIdx: activeGlobalIdx,
+      fillPct: Math.min(100, Math.round((progress.levelXp / goal) * 100)),
+      displayLevelXp: progress.levelXp,
+      goalXp: goal,
+      celebrating: false,
+      gaining: false
+    };
   });
 
+  // Animated rolling score counter (like 4,178 ticking smoothly up)
+  const [displayedTotalPoints, setDisplayedTotalPoints] = useState(progress.totalPoints);
+  const pointsAnimRef = useRef<number | null>(null);
+
   const oppTimerRef = useRef<number | null>(null);
+  const levelTimersRef = useRef<number[]>([]);
   const replayFens = useMemo(() => buildReplayFens(puzzle.fen, puzzle.solution), [puzzle.fen, puzzle.solution]);
 
-  // Reset full state whenever puzzle changes
+  // Reset puzzle state whenever puzzle changes
   useEffect(() => {
     if (oppTimerRef.current) window.clearTimeout(oppTimerRef.current);
+    levelTimersRef.current.forEach((t) => window.clearTimeout(t));
+    levelTimersRef.current = [];
+
     setStepIndex(0);
     setCurrentFen(puzzle.fen);
     setLastMove(
@@ -119,58 +163,161 @@ export function PuzzleSolveScreen({
     setSolved(false);
     setSolveOutcome(null);
     setReplayIndex(0);
-    setLiveEval({
-      percent: solverColor === 'w' ? 78 : 22,
-      label: solverColor === 'w' ? '+3.2' : '-3.2'
-    });
-  }, [puzzle, solverColor]);
+    setElapsedSec(0);
+    solveStartRef.current = Date.now();
 
-  useEffect(() => {
+    const gIdx = resolveMaxUnlockedIndex(progress);
+    const goal = getLevelGoalPoints(gIdx);
+    setBarState({
+      displayLevelIdx: gIdx,
+      fillPct: Math.min(100, Math.round((progress.levelXp / goal) * 100)),
+      displayLevelXp: progress.levelXp,
+      goalXp: goal,
+      celebrating: false,
+      gaining: false
+    });
+    setDisplayedTotalPoints(progress.totalPoints);
+
     return () => {
       if (oppTimerRef.current) window.clearTimeout(oppTimerRef.current);
+      levelTimersRef.current.forEach((t) => window.clearTimeout(t));
     };
-  }, []);
+    // Intentionally reset on puzzle.id only so mid-solve bar animation is undisturbed
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [puzzle.id]);
 
-  const totalPlayerMoves = Math.ceil(puzzle.solution.length / 2);
-  const completedPlayerMoves = solved ? totalPlayerMoves : Math.floor(stepIndex / 2);
-  const isWaitingOpponent = !solved && !wrongState && stepIndex % 2 === 1;
+  // Live 1-second timer while solving
+  useEffect(() => {
+    if (solved) return;
+    const id = window.setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - solveStartRef.current) / 1000));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [solved, puzzle.id]);
+
+  // Smooth integer count-up animation when totalPoints rises
+  useEffect(() => {
+    const target = progress.totalPoints;
+    const startVal = displayedTotalPoints;
+    if (startVal === target) return;
+
+    if (pointsAnimRef.current) cancelAnimationFrame(pointsAnimRef.current);
+    const startTime = performance.now();
+    const duration = 680;
+
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - startTime) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setDisplayedTotalPoints(Math.round(startVal + (target - startVal) * eased));
+      if (t < 1) {
+        pointsAnimRef.current = requestAnimationFrame(tick);
+      }
+    };
+    pointsAnimRef.current = requestAnimationFrame(tick);
+    return () => {
+      if (pointsAnimRef.current) cancelAnimationFrame(pointsAnimRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [progress.totalPoints]);
 
   const currentExpectedUci = puzzle.solution[stepIndex] || '';
-  const currentFocusSquare =
-    !solved && !wrongState && hintTier === 2 && currentExpectedUci
-      ? currentExpectedUci.slice(0, 2)
-      : null;
+  const isWaitingOpponent = stepIndex % 2 === 1 && !solved;
+  const currentFocusSquare = hintTier >= 2 && currentExpectedUci ? currentExpectedUci.slice(0, 2) : null;
+
+  const triggerBarFillAnimation = useCallback((outcome: SolveOutcome) => {
+    levelTimersRef.current.forEach((t) => window.clearTimeout(t));
+    levelTimersRef.current = [];
+
+    if (!outcome.leveledUp) {
+      const newPct = Math.min(100, Math.round((outcome.newLevelXp / outcome.newLevelGoal) * 100));
+      setBarState({
+        displayLevelIdx: outcome.newLevelIndex,
+        fillPct: newPct,
+        displayLevelXp: outcome.newLevelXp,
+        goalXp: outcome.newLevelGoal,
+        celebrating: false,
+        gaining: true
+      });
+      const t = window.setTimeout(() => {
+        setBarState((s) => ({ ...s, gaining: false }));
+      }, 900);
+      levelTimersRef.current.push(t);
+      return;
+    }
+
+    // Two-phase Level Up animation: Phase 1 fills current bar smoothly to 100% + celebrates
+    setBarState({
+      displayLevelIdx: outcome.prevLevelIndex,
+      fillPct: 100,
+      displayLevelXp: outcome.prevLevelGoal,
+      goalXp: outcome.prevLevelGoal,
+      celebrating: true,
+      gaining: true
+    });
+
+    // Phase 2 fills overflow into the newly unlocked next level
+    const t2 = window.setTimeout(() => {
+      const overflowPct = Math.min(100, Math.round((outcome.newLevelXp / outcome.newLevelGoal) * 100));
+      setBarState({
+        displayLevelIdx: outcome.newLevelIndex,
+        fillPct: 0,
+        displayLevelXp: 0,
+        goalXp: outcome.newLevelGoal,
+        celebrating: true,
+        gaining: false
+      });
+
+      const t3 = window.setTimeout(() => {
+        setBarState({
+          displayLevelIdx: outcome.newLevelIndex,
+          fillPct: overflowPct,
+          displayLevelXp: outcome.newLevelXp,
+          goalXp: outcome.newLevelGoal,
+          celebrating: true,
+          gaining: true
+        });
+      }, 60);
+      levelTimersRef.current.push(t3);
+    }, 560);
+
+    const tEnd = window.setTimeout(() => {
+      setBarState((s) => ({ ...s, celebrating: false, gaining: false }));
+    }, 2400);
+
+    levelTimersRef.current.push(t2, tEnd);
+  }, []);
 
   const finishSolve = useCallback(
-    (finalFen: string, forcedHints?: number) => {
+    (_finalFen: string, forcedHints?: number) => {
+      const solveSeconds = Math.max(1, Math.floor((Date.now() - solveStartRef.current) / 1000));
+      setElapsedSec(solveSeconds);
       setSolved(true);
       setReplayIndex(puzzle.solution.length);
+
       const outcome = recordPuzzleSolve(
         progress,
         puzzle,
         forcedHints ?? hintTier,
-        wrongCount
+        wrongCount,
+        solveSeconds
       );
       setSolveOutcome(outcome);
       onProgressUpdated(outcome.next);
+      triggerBarFillAnimation(outcome);
+
       playChessSound('solve', settings.soundEnabled);
       triggerHaptic('success', settings.hapticsEnabled);
-
-      // Update final eval cleanly
-      const c = new Chess(finalFen);
-      if (c.isCheckmate()) {
-        setLiveEval({
-          percent: solverColor === 'w' ? 99 : 1,
-          label: 'M0'
-        });
-      } else {
-        setLiveEval({
-          percent: solverColor === 'w' ? 88 : 12,
-          label: solverColor === 'w' ? '+5.4' : '-5.4'
-        });
-      }
     },
-    [hintTier, onProgressUpdated, progress, puzzle, settings.hapticsEnabled, settings.soundEnabled, solverColor, wrongCount]
+    [
+      hintTier,
+      onProgressUpdated,
+      progress,
+      puzzle,
+      settings.hapticsEnabled,
+      settings.soundEnabled,
+      triggerBarFillAnimation,
+      wrongCount
+    ]
   );
 
   const commitMove = useCallback(
@@ -187,15 +334,13 @@ export function PuzzleSolveScreen({
       }
 
       const afterFen = boardBefore.fen();
-
-      // Accept immediate checkmate even if puzzle had another mate variation
       const matchesSolution = candidateUci === currentExpectedUci;
       const immediateAltMate = boardBefore.isCheckmate() && stepIndex === puzzle.solution.length - 1;
 
       if (matchesSolution || immediateAltMate) {
         setCurrentFen(afterFen);
         setLastMove({ from, to });
-        setHintTier((h) => (h === 2 ? 1 : h)); // clear focus ring cleanly after playing that piece
+        setHintTier((h) => (h === 2 ? 1 : h));
 
         const nextIdx = stepIndex + 1;
         if (nextIdx >= puzzle.solution.length || boardBefore.isCheckmate()) {
@@ -209,7 +354,6 @@ export function PuzzleSolveScreen({
         );
         triggerHaptic('medium', settings.hapticsEnabled);
 
-        // Play opponent response after crisp 420ms beat
         setStepIndex(nextIdx);
         const oppUci = puzzle.solution[nextIdx];
         const oppObj = uciToMoveObj(oppUci);
@@ -232,37 +376,29 @@ export function PuzzleSolveScreen({
           } catch {
             finishSolve(afterFen);
           }
-        }, 420);
+        }, 380);
         return;
       }
 
-      // Wrong move! First verify via local Stockfish whether the player actually found a mate-in-1 / mate-in-k alt win, OR compute the real tactical refutation!
+      // Wrong move! Verify via Stockfish whether player found an alternate mate or crushing win
       setWrongCount((c) => c + 1);
       setCurrentFen(afterFen);
       setLastMove({ from, to });
       setEvaluatingWrong(true);
 
       const expectedSan = uciToSan(currentFen, currentExpectedUci);
-      let explanation = `Not quite — ${moved.san} lets your opponent off the hook! Compare candidate forcing checks and captures, then try again.`;
-      let headline = `${moved.san} misses the tactic`;
+      let explanation = `Not quite — ${moved.san} lets your opponent slip free. Compare forcing checks and captures first!`;
+      let headline = `${moved.san} misses the win`;
       let refuteArrow: BoardArrow | null = null;
-      let evalPercent = 50;
-      let evalLabel = '0.0';
 
       try {
         const res = await analyzer.evaluateFen(afterFen, 9, 1);
         const line = res.lines[0];
         if (line) {
-          const wp = evalToWinProb(line.scoreCp, line.scoreMate);
-          evalPercent = wp;
-          evalLabel = formatEvalLabel(line.scoreCp, line.scoreMate);
-
-          // Check if player unexpectedly found an equally winning forced mate or crushing +6.5 consolidation on later ply!
           const sign = solverColor === 'w' ? 1 : -1;
           const isAltMateWin =
             line.scoreMate !== null && line.scoreMate * sign > 0 && Math.abs(line.scoreMate) <= 3;
-          const isAltCrushingConsolidation =
-            stepIndex >= 2 && line.scoreCp * sign >= 650;
+          const isAltCrushingConsolidation = stepIndex >= 2 && line.scoreCp * sign >= 650;
           if (isAltMateWin || isAltCrushingConsolidation) {
             setEvaluatingWrong(false);
             setWrongCount((c) => Math.max(0, c - 1));
@@ -304,21 +440,23 @@ export function PuzzleSolveScreen({
             classification: 'blunder',
             motifs,
             elo: puzzle.elo < 900 ? 'beginner' : puzzle.elo < 1400 ? 'intermediate' : 'club',
-            evalLabel,
+            evalLabel: '0.0',
             pvSan: []
           });
 
-          headline = `${moved.san} can be refuted`;
-          if (oppReplySan) {
-            explanation = `After ${moved.san}, opponent answers ${oppReplySan}! ${copy.coachText}`;
-          } else {
-            explanation = copy.coachText;
-          }
+          headline = oppReplySan ? `${moved.san} allows ${oppReplySan}` : `${moved.san} loses momentum`;
+          explanation = copy.coachText;
         }
       } catch {
-        // Fallback explanation already set cleanly
+        // Fallback explanation already set
       } finally {
         setEvaluatingWrong(false);
+      }
+
+      // Reset live streak flame on mistake just like Chess.com
+      const broken = resetSessionStreakOnMiss(progress);
+      if (broken !== progress) {
+        onProgressUpdated(broken);
       }
 
       playChessSound('wrong', settings.soundEnabled);
@@ -329,11 +467,8 @@ export function PuzzleSolveScreen({
         square: to,
         headline,
         explanation,
-        refuteArrow,
-        evalPercent,
-        evalLabel
+        refuteArrow
       });
-      setLiveEval({ percent: evalPercent, label: evalLabel });
     },
     [
       analyzer,
@@ -342,8 +477,12 @@ export function PuzzleSolveScreen({
       evaluatingWrong,
       finishSolve,
       isWaitingOpponent,
+      onProgressUpdated,
+      progress,
       puzzle.elo,
       puzzle.solution,
+      settings.hapticsEnabled,
+      settings.soundEnabled,
       solved,
       solverColor,
       stepIndex,
@@ -355,10 +494,12 @@ export function PuzzleSolveScreen({
     (from: string, to: string) => {
       if (solved || isWaitingOpponent || wrongState || evaluatingWrong) return;
       const c = new Chess(currentFen);
-      const piece = c.get(from as Square);
-      const destRank = to[1];
-      if (piece?.type === 'p' && ((piece.color === 'w' && destRank === '8') || (piece.color === 'b' && destRank === '1'))) {
-        // Prompt user for promotion piece so underpromotions like e8=N+ and c8=R! are solvable
+      const legalMatches = c
+        .moves({ square: from as Square, verbose: true })
+        .filter((m) => m.to === to);
+
+      if (legalMatches.length === 0) return;
+      if (legalMatches.some((m) => Boolean(m.promotion))) {
         setPendingPromo({ from, to });
         return;
       }
@@ -367,24 +508,39 @@ export function PuzzleSolveScreen({
     [commitMove, currentFen, evaluatingWrong, isWaitingOpponent, solved, wrongState]
   );
 
-  const handleRetryAfterWrong = () => {
-    // Revert cleanly back to the position right before the wrong move
-    setCurrentFen(replayFens[stepIndex] || puzzle.fen);
-    if (stepIndex > 0) {
-      const prevUci = puzzle.solution[stepIndex - 1];
-      setLastMove({ from: prevUci.slice(0, 2), to: prevUci.slice(2, 4) });
-    } else {
-      setLastMove(
-        puzzle.setupUci ? { from: puzzle.setupUci.slice(0, 2), to: puzzle.setupUci.slice(2, 4) } : null
-      );
-    }
+  const handleUndoWrong = () => {
     setWrongState(null);
+    setLastMove(
+      stepIndex > 0
+        ? {
+            from: puzzle.solution[stepIndex - 1].slice(0, 2),
+            to: puzzle.solution[stepIndex - 1].slice(2, 4)
+          }
+        : puzzle.setupUci
+          ? { from: puzzle.setupUci.slice(0, 2), to: puzzle.setupUci.slice(2, 4) }
+          : null
+    );
+    const rebuilt = new Chess(puzzle.fen);
+    for (let i = 0; i < stepIndex; i++) {
+      const mv = uciToMoveObj(puzzle.solution[i]);
+      if (mv) {
+        try {
+          rebuilt.move(mv);
+        } catch {
+          break;
+        }
+      }
+    }
+    setCurrentFen(rebuilt.fen());
   };
 
-  const handleGuideClick = () => {
-    if (solved) return;
+  const handleHintClick = () => {
+    if (solved || isWaitingOpponent || evaluatingWrong) return;
+    playChessSound('tap', settings.soundEnabled);
     if (wrongState) {
-      handleRetryAfterWrong();
+      handleUndoWrong();
+      setHintTier(1);
+      return;
     }
     if (hintTier === 0) {
       setHintTier(1);
@@ -392,9 +548,9 @@ export function PuzzleSolveScreen({
       setHintTier(2);
     } else if (hintTier === 2) {
       setHintTier(3);
-      // Reveal solution walkthrough cleanly without forcing penalty loop
-      finishSolve(replayFens[replayFens.length - 1] || puzzle.fen, 3);
-      setCurrentFen(replayFens[replayFens.length - 1] || puzzle.fen);
+      const lastFen = replayFens[replayFens.length - 1] || puzzle.fen;
+      finishSolve(lastFen, 3);
+      setCurrentFen(lastFen);
       setStepIndex(puzzle.solution.length);
       const finalUci = puzzle.solution[puzzle.solution.length - 1];
       if (finalUci) {
@@ -407,6 +563,7 @@ export function PuzzleSolveScreen({
     const clamped = Math.max(0, Math.min(replayFens.length - 1, targetIdx));
     setReplayIndex(clamped);
     setCurrentFen(replayFens[clamped]);
+    playChessSound('move', settings.soundEnabled);
     if (clamped === 0) {
       setLastMove(
         puzzle.setupUci ? { from: puzzle.setupUci.slice(0, 2), to: puzzle.setupUci.slice(2, 4) } : null
@@ -417,27 +574,20 @@ export function PuzzleSolveScreen({
     }
   };
 
-  // Board arrows & badge
   const displayArrows = useMemo<BoardArrow[]>(() => {
     if (wrongState?.refuteArrow) return [wrongState.refuteArrow];
     if (solved && replayIndex > 0) {
       const mv = puzzle.solution[replayIndex - 1];
-      if (mv) {
-        return [{ from: mv.slice(0, 2), to: mv.slice(2, 4), variant: 'best' }];
-      }
+      if (mv) return [{ from: mv.slice(0, 2), to: mv.slice(2, 4), variant: 'best' }];
     }
     if (solved && replayIndex === 0 && puzzle.solution[0]) {
-      return [
-        { from: puzzle.solution[0].slice(0, 2), to: puzzle.solution[0].slice(2, 4), variant: 'best' }
-      ];
+      return [{ from: puzzle.solution[0].slice(0, 2), to: puzzle.solution[0].slice(2, 4), variant: 'best' }];
     }
     return [];
   }, [puzzle.solution, replayIndex, solved, wrongState]);
 
   const displayBadge = useMemo(() => {
-    if (wrongState) {
-      return { square: wrongState.square, classification: 'blunder' as const };
-    }
+    if (wrongState) return { square: wrongState.square, classification: 'blunder' as const };
     if (solved && replayIndex > 0 && (replayIndex - 1) % 2 === 0) {
       const mv = puzzle.solution[replayIndex - 1];
       if (mv) {
@@ -450,294 +600,300 @@ export function PuzzleSolveScreen({
     return null;
   }, [hintTier, puzzle.solution, replayIndex, solved, wrongState]);
 
-  const activeReplayNote = useMemo(() => {
-    if (!solved) return '';
-    if (replayIndex === 0) return puzzle.prompt;
-    return puzzle.stepNotes[replayIndex - 1] || puzzle.lesson;
-  }, [puzzle.lesson, puzzle.prompt, puzzle.stepNotes, replayIndex, solved]);
+  // Display current level + target next level diamond
+  const barLevelInfo = getLevelMetaFromGlobalIndex(barState.displayLevelIdx);
+  const barTierMeta = TIER_MAP[barLevelInfo.tier] || tier;
+  const targetGlobalIdx = Math.min(159, barState.displayLevelIdx + 1);
+  const nextLevelMeta = getLevelMetaFromGlobalIndex(targetGlobalIdx);
 
   const avatarMood = wrongState ? 'alert' : solved ? 'excited' : 'calm';
 
-  const guideLabel =
-    hintTier === 0
-      ? 'Think Clue'
+  // Coach speech headline + body right above the board (matching Chess.com layout!)
+  const bubbleTitle = wrongState
+    ? wrongState.headline
+    : solved
+      ? solveOutcome?.leveledUp
+        ? `Level ${nextLevelMeta.level} Unlocked!`
+        : hintTier >= 3
+          ? 'Solution Shown'
+          : 'Great Find!'
+      : solverColor === 'w'
+        ? 'White to Move'
+        : 'Black to Move';
+
+  const bubbleCopy = wrongState
+    ? wrongState.explanation
+    : solved
+      ? replayIndex > 0 && replayIndex <= puzzle.stepNotes.length
+        ? puzzle.stepNotes[replayIndex - 1]
+        : puzzle.lesson
       : hintTier === 1
-      ? 'Focus Piece'
-      : 'Show Solution';
+        ? puzzle.nudge
+        : hintTier >= 2
+          ? `Look closely at the highlighted piece on ${currentExpectedUci.slice(0, 2).toUpperCase()}.`
+          : puzzle.prompt;
 
   return (
-    <div className="puzzle-solve-shell">
-      {/* Compact Sticky Top Bar */}
-      <header className="topbar">
-        <div className="topbar-left">
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={onBackToPath}
-            aria-label="Back to Puzzles Path"
-          >
-            <ArrowLeft size={16} />
-            <span>Puzzles</span>
-          </button>
+    <div className="journey-solve-shell page-enter">
+      {/* Compact Chess.com-style Top Header */}
+      <header className="journey-topbar">
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={onBackToPath}
+          aria-label="Back to Puzzles Path"
+        >
+          <ArrowLeft size={18} />
+        </button>
+
+        <div className="journey-topbar-center">
           <span
-            className="tier-pill-badge mono"
+            className="mini-level-diamond"
             style={{
-              borderColor: tier.tileBorder,
-              backgroundColor: tier.tileBg,
-              color: tier.accent
+              borderColor: barTierMeta.accent,
+              color: barTierMeta.accent
             }}
           >
-            {tier.name} · {puzzle.elo}
+            <span>{barLevelInfo.level}</span>
           </span>
+          <div className="journey-topbar-titles">
+            <h1 className="journey-title">Puzzles</h1>
+            <span className="journey-sub mono">
+              {barTierMeta.name} Lv {barLevelInfo.level} · {puzzle.elo}
+            </span>
+          </div>
         </div>
 
-        <div className="topbar-right">
-          <div className="puzzle-step-dots" aria-label={`Move ${completedPlayerMoves} of ${totalPlayerMoves}`}>
-            {Array.from({ length: totalPlayerMoves }, (_, i) => {
-              const done = i < completedPlayerMoves;
-              const active = !solved && i === completedPlayerMoves;
-              return (
-                <span
-                  key={i}
-                  className={`step-dot ${done ? 'done' : active ? 'active' : ''}`}
-                  style={done ? { backgroundColor: tier.accent, borderColor: tier.accent } : undefined}
-                />
-              );
-            })}
-          </div>
-          <span className="pill-streak mono" title="Puzzle Rating">
-            <Flame size={14} />
-            {progress.puzzleRating}
-          </span>
-        </div>
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={onOpenSettings}
+          aria-label="Open Settings"
+        >
+          <Settings size={18} />
+        </button>
       </header>
 
-      {/* Main Centered Solve Grid */}
-      <main className="review-main">
-        <div className="review-board-column">
-          <div className="puzzle-board-banner glass-card-subtle">
-            <span className={`turn-dot ${solverColor === 'w' ? 'white' : 'black'}`} />
-            <span className="puzzle-turn-copy">
-              {solverColor === 'w' ? 'White to Play' : 'Black to Play'}
-            </span>
-            <span className="puzzle-theme-chip">{puzzle.theme}</span>
+      <main className="journey-solve-main">
+        {/* Chess.com-style Coach Speech Bubble directly above the board */}
+        <div className={`journey-coach-row ${wrongState ? 'wrong' : solved ? 'solved' : ''}`}>
+          <div className="journey-coach-avatar">
+            <CoachAvatar mood={avatarMood} size={50} />
           </div>
-
-          <div className="board-wrap-rel">
-            <ChessBoard
-              fen={currentFen}
-              flipped={flipped}
-              lastMove={lastMove}
-              badge={displayBadge}
-              arrows={displayArrows}
-              boardTheme={settings.boardTheme}
-              pieceStyle={settings.pieceStyle}
-              showLegalMoves={settings.showLegalMoves}
-              hapticsEnabled={settings.hapticsEnabled}
-              interactive={!solved && !isWaitingOpponent && !wrongState && !evaluatingWrong}
-              evalWhitePercent={liveEval.percent}
-              evalLabel={liveEval.label}
-              evalHidden={!solved && !wrongState}
-              hintSquare={currentFocusSquare}
-              onMoveAttempt={handleBoardAttempt}
-            />
-
-            {/* Promotion Picker Overlay for Underpromotion Studies */}
-            {pendingPromo && (
-              <div className="promo-modal-backdrop" role="dialog" aria-label="Choose promotion piece">
-                <div className="promo-modal glass-panel">
-                  <span className="promo-title">Promote Pawn To:</span>
-                  <div className="promo-choices">
-                    {(['q', 'r', 'b', 'n'] as const).map((piece) => (
-                      <button
-                        key={piece}
-                        type="button"
-                        className="promo-btn"
-                        aria-label={`Promote to ${piece === 'q' ? 'Queen' : piece === 'r' ? 'Rook' : piece === 'b' ? 'Bishop' : 'Knight'}`}
-                        onClick={() => {
-                          const { from, to } = pendingPromo;
-                          setPendingPromo(null);
-                          void commitMove(from, to, piece);
-                        }}
-                      >
-                        <ChessPieceSvg type={piece} color={solverColor} pieceStyle={settings.pieceStyle} />
-                      </button>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => setPendingPromo(null)}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
+          <div className="journey-speech-bubble">
+            <div className="journey-speech-head">
+              <span
+                className={`journey-turn-square ${solverColor === 'w' ? 'white' : 'black'}`}
+                aria-hidden="true"
+              />
+              <strong className="journey-speech-title">{bubbleTitle}</strong>
+              {solved && solveOutcome && (
+                <span className="journey-points-pill mono">+{solveOutcome.xpGained} pts</span>
+              )}
+              {!solved && !wrongState && (
+                <span className="journey-theme-tag">{puzzle.theme}</span>
+              )}
+            </div>
+            <p className="journey-speech-copy">{bubbleCopy}</p>
+            {wrongState && (
+              <button
+                type="button"
+                className="journey-inline-undo"
+                onClick={handleUndoWrong}
+              >
+                <RotateCcw size={13} />
+                <span>Try Again</span>
+              </button>
             )}
           </div>
         </div>
 
-        {/* Socratic Coach Panel */}
-        <section className="review-coach-column">
-          <article className="bento-card puzzle-coach-card">
-            <div className="puzzle-coach-head">
-              <CoachAvatar mood={avatarMood} size={52} />
-              <div className="puzzle-head-text">
-                <span className="eyebrow">
-                  {puzzle.stage > 0 ? `${tier.name} Stage ${puzzle.stage}` : 'Daily Challenge'}
-                </span>
-                <h1 className="puzzle-title">{puzzle.title}</h1>
+        {/* Full-Width Interactive Board */}
+        <div className="board-wrap-rel journey-board-box">
+          <ChessBoard
+            fen={currentFen}
+            flipped={flipped}
+            lastMove={lastMove}
+            badge={displayBadge}
+            arrows={displayArrows}
+            boardTheme={settings.boardTheme}
+            pieceStyle={settings.pieceStyle}
+            showLegalMoves={settings.showLegalMoves}
+            hapticsEnabled={settings.hapticsEnabled}
+            interactive={!solved && !isWaitingOpponent && !wrongState && !evaluatingWrong}
+            evalWhitePercent={50}
+            evalLabel=""
+            evalHidden={true}
+            hintSquare={currentFocusSquare}
+            onMoveAttempt={handleBoardAttempt}
+          />
+
+          {pendingPromo && (
+            <div className="promo-modal-backdrop" role="dialog" aria-label="Choose promotion piece">
+              <div className="promo-modal glass-panel">
+                <span className="promo-title">Promote Pawn To:</span>
+                <div className="promo-choices">
+                  {(['q', 'r', 'b', 'n'] as const).map((piece) => (
+                    <button
+                      key={piece}
+                      type="button"
+                      className="promo-btn"
+                      aria-label={`Promote to ${piece}`}
+                      onClick={() => {
+                        const { from, to } = pendingPromo;
+                        setPendingPromo(null);
+                        void commitMove(from, to, piece);
+                      }}
+                    >
+                      <ChessPieceSvg type={piece} color={solverColor} pieceStyle={settings.pieceStyle} />
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setPendingPromo(null)}
+                >
+                  Cancel
+                </button>
               </div>
             </div>
+          )}
+        </div>
 
-            {wrongState ? (
-              <div className="puzzle-feedback-box wrong">
-                <div className="feedback-head">
-                  <span className="feedback-tag wrong">{wrongState.headline}</span>
-                  <span className="mono feedback-eval">{wrongState.evalLabel}</span>
-                </div>
-                <p className="feedback-body">{wrongState.explanation}</p>
-                <div className="feedback-actions">
-                  <button type="button" className="btn btn-primary" onClick={handleRetryAfterWrong}>
-                    <RotateCcw size={16} />
-                    <span>Undo & Retry</span>
-                  </button>
-                  <button type="button" className="btn btn-ghost" onClick={handleGuideClick}>
-                    <Lightbulb size={16} />
-                    <span>{guideLabel}</span>
-                  </button>
-                </div>
-              </div>
-            ) : solved ? (
-              <div className="puzzle-feedback-box solved">
-                <div className="feedback-head">
-                  <span className="feedback-tag solved">
-                    <CheckCircle2 size={15} />
-                    {hintTier >= 3 ? 'Solution Walkthrough' : 'Puzzle Solved!'}
-                  </span>
-                  {solveOutcome && (
-                    <span className="solve-rewards mono">
-                      +{solveOutcome.xpGained} XP · +{solveOutcome.ratingDelta} ELO
-                    </span>
-                  )}
-                </div>
+        {/* Signature Chess.com Points, Streak, Timer & Animated Golden Progress Bar */}
+        <section className="journey-progress-dock" aria-label="Level Points Progress">
+          <div className="journey-metrics-row">
+            <div className="journey-score-group">
+              <span className="journey-score-big num-slashed">
+                {formatPoints(displayedTotalPoints)}
+              </span>
+              <span className="journey-flame-badge num-slashed" title="Clean Solve Streak">
+                <Flame size={15} className="flame-glyph" />
+                <span>{progress.puzzleStreak}</span>
+              </span>
 
-                {solveOutcome?.promotedTo && (
-                  <div className="promotion-banner">
-                    <Sparkles size={15} />
-                    <span>
-                      Rank Up! Promoted to {TIER_MAP[solveOutcome.promotedTo].name} Tier!
-                    </span>
-                  </div>
-                )}
+              {solved && solveOutcome && (
+                <span className="floating-gain-pop mono">
+                  +{solveOutcome.xpGained}
+                  {solveOutcome.speedBonus > 0 ? ` ⚡` : ''}
+                </span>
+              )}
+            </div>
 
-                <div className="pattern-learned-box">
-                  <span className="pattern-label">Pattern Learned</span>
-                  <p className="pattern-copy">{puzzle.lesson}</p>
-                </div>
+            <div className="journey-clock-wrap num-slashed">
+              {evaluatingWrong ? (
+                <span className="evaluating-dot">Checking...</span>
+              ) : isWaitingOpponent ? (
+                <span className="evaluating-dot">Defending...</span>
+              ) : (
+                <>
+                  <Clock size={14} />
+                  <span>{formatClock(elapsedSec)}</span>
+                </>
+              )}
+            </div>
+          </div>
 
-                {/* Walkthrough Stepper */}
-                <div className="puzzle-replay-panel">
-                  <div className="replay-step-caption">{activeReplayNote}</div>
-                  <div className="replay-controls">
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      disabled={replayIndex <= 0}
-                      onClick={() => handleReplayStep(replayIndex - 1)}
-                    >
-                      <ChevronLeft size={16} />
-                      <span>Prev</span>
-                    </button>
-                    <span className="mono replay-counter">
-                      {replayIndex} / {puzzle.solution.length}
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      disabled={replayIndex >= replayFens.length - 1}
-                      onClick={() => handleReplayStep(replayIndex + 1)}
-                    >
-                      <span>Next</span>
-                      <ChevronRight size={16} />
-                    </button>
-                  </div>
-                </div>
+          <div className="journey-bar-shell">
+            <div className="journey-bar-track" role="progressbar" aria-valuenow={barState.fillPct} aria-valuemin={0} aria-valuemax={100}>
+              <div
+                className={`journey-bar-fill ${barState.gaining ? 'is-gaining' : ''}`}
+                style={{ width: `${Math.max(3, barState.fillPct)}%` }}
+              />
+            </div>
 
-                <div className="feedback-actions">
-                  {hasNextPuzzle ? (
-                    <button type="button" className="btn btn-primary" onClick={onNextPuzzle}>
-                      <span>Next Puzzle</span>
-                      <ArrowRight size={16} />
-                    </button>
-                  ) : (
-                    <button type="button" className="btn btn-primary" onClick={onBackToPath}>
-                      <span>Return to Path</span>
-                      <ArrowRight size={16} />
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    onClick={() => handleReplayStep(0)}
-                  >
-                    <RotateCcw size={15} />
-                    <span>Replay</span>
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="puzzle-feedback-box solving">
-                <p className="coach-prompt-copy">{puzzle.prompt}</p>
+            <div
+              className={`journey-target-diamond ${barState.celebrating ? 'is-celebrating' : ''}`}
+              title={`Next: ${TIER_MAP[nextLevelMeta.tier].name} Level ${nextLevelMeta.level}`}
+            >
+              <span className="journey-target-num">
+                {barState.displayLevelIdx >= 159 ? '★' : nextLevelMeta.level}
+              </span>
+              {barState.celebrating && (
+                <span className="levelup-burst" aria-hidden="true">
+                  <Sparkles size={14} />
+                </span>
+              )}
+            </div>
+          </div>
 
-                {hintTier >= 1 && (
-                  <div className="coach-hint-reveal">
-                    <Lightbulb size={15} />
-                    <span>{puzzle.nudge}</span>
-                  </div>
-                )}
-
-                {hintTier >= 2 && (
-                  <div className="coach-hint-reveal focus">
-                    <Sparkles size={15} />
-                    <span>
-                      Look closely at the highlighted piece on{' '}
-                      <strong className="mono">{currentExpectedUci.slice(0, 2).toUpperCase()}</strong>.
-                    </span>
-                  </div>
-                )}
-
-                {evaluatingWrong && (
-                  <p className="evaluating-note">Checking refutation line...</p>
-                )}
-
-                {isWaitingOpponent && (
-                  <p className="evaluating-note">Opponent defends...</p>
-                )}
-
-                <div className="puzzle-guide-row">
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    onClick={handleGuideClick}
-                    disabled={isWaitingOpponent || evaluatingWrong}
-                  >
-                    <Lightbulb size={16} />
-                    <span>{guideLabel}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    onClick={onBackToPath}
-                  >
-                    <span>Map</span>
-                  </button>
-                </div>
-              </div>
+          <div className="journey-bar-caption num-slashed">
+            <span>
+              {barState.displayLevelXp} / {barState.goalXp} pts · {barTierMeta.name} Level {barLevelInfo.level}
+            </span>
+            {solved && solveOutcome?.promotedTo && (
+              <strong className="rankup-chip">
+                Rank Up → {TIER_MAP[solveOutcome.promotedTo].name}!
+              </strong>
             )}
-          </article>
+          </div>
         </section>
       </main>
+
+      {/* Bottom Clean 3-Button Controls (Hint · Back · Next/Forward) */}
+      <footer className="journey-bottom-actions">
+        <button
+          type="button"
+          className="journey-action-btn"
+          onClick={handleHintClick}
+          disabled={solved || isWaitingOpponent || evaluatingWrong}
+        >
+          <Lightbulb size={18} />
+          <span>{hintTier === 0 ? 'Hint' : hintTier === 1 ? 'Piece' : 'Solve'}</span>
+        </button>
+
+        <button
+          type="button"
+          className="journey-action-btn"
+          onClick={() => {
+            if (wrongState) {
+              handleUndoWrong();
+            } else {
+              handleReplayStep(replayIndex - 1);
+            }
+          }}
+          disabled={!wrongState && (!solved || replayIndex <= 0)}
+        >
+          <ChevronLeft size={20} />
+          <span>Back</span>
+        </button>
+
+        {solved ? (
+          hasNextPuzzle ? (
+            <button
+              type="button"
+              className="journey-action-btn journey-action-next"
+              onClick={() => {
+                playChessSound('tap', settings.soundEnabled);
+                onNextPuzzle();
+              }}
+            >
+              <span>Next Puzzle</span>
+              <ChevronRight size={20} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="journey-action-btn journey-action-next"
+              onClick={onBackToPath}
+            >
+              <span>Map</span>
+              <ChevronRight size={20} />
+            </button>
+          )
+        ) : (
+          <button
+            type="button"
+            className="journey-action-btn"
+            onClick={() => handleReplayStep(replayIndex + 1)}
+            disabled={!solved || replayIndex >= replayFens.length - 1}
+          >
+            <ChevronRight size={20} />
+            <span>Forward</span>
+          </button>
+        )}
+      </footer>
     </div>
   );
 }

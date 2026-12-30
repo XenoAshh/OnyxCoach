@@ -1,10 +1,10 @@
 # OnyxCoach
 
-Offline-ready chess game review and 160-stage tactical puzzle adventure built with React, Stockfish 19 WASM, Express, and Capacitor Android.
+Offline-ready chess game review and 160-level Chess.com-style Puzzle Journey built with React, Stockfish 19 WASM, Express, and Capacitor Android.
 
 ## Features
 - **Unlimited ELO-Adaptive Game Review:** Import Chess.com or Lichess games or paste PGNs offline. Local Stockfish 19 analysis with plain-English coaching and interactive blunder retry.
-- **160-Stage Tactics Adventure:** 20 Stockfish-verified puzzles across 8 progressive ranks (`Wood` to `Obsidian`), locked 1-by-1 bottom-to-top, plus Daily Challenges.
+- **160-Level Puzzle Journey (489 Verified Puzzles):** 8 ranks × 20 levels (`Wood` to `Obsidian`) powered by Chess.com-style point progression (base tier payouts, speed clock bonuses, hot-streak flames, animated golden level bar, overflow carry-over, and prestige cycles), plus Daily Challenges.
 - **Neo 2.5D Pieces & Board Themes:** Smooth pointer drag-and-drop with thumb-magnifier halo, WebAudio move/capture/solve cues, and Tournament Green, Classic Walnut, or Obsidian Black themes.
 
 ## Downloads
