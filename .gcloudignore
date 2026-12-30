@@ -19,5 +19,6 @@ upload/
 android/
 ios/
 .capacitor/
-*.apk
+/*.apk
+!dist/OnyxCoach.apk
 scripts/

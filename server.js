@@ -178,6 +178,12 @@ app.get('/api/chesscom/daily-puzzle', async (_req, res) => {
 
 // Serve static Vite build & WASM engine with proper MIME types
 const distDir = path.join(__dirname, 'dist');
+app.get('/OnyxCoach.apk', (_req, res) => {
+  const apkPath = path.join(distDir, 'OnyxCoach.apk');
+  res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+  res.download(apkPath, 'OnyxCoach.apk');
+});
+
 app.use(express.static(distDir, {
   setHeaders: (res, filePath) => {
     if (filePath.endsWith('.wasm')) {
