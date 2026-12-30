@@ -1,0 +1,20 @@
+# Ignore dependencies, builds, and environment dotfiles
+.*
+!.gitignore
+!.gcloudignore
+
+node_modules/
+dist/
+android/
+ios/
+upload/
+*.apk
+*.log
+package-lock.json
+
+# Exclude temporary scratch curation scripts
+scripts/candidates.mjs
+scripts/curate*.mjs
+scripts/topOff160.mjs
+scripts/buildVerified80.mjs
+scripts/generateFinalPuzzles.mjs
