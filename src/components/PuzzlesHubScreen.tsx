@@ -63,7 +63,7 @@ interface BiomeZoneProps {
   prestige: number;
   tierStageMap: Map<number, TrainingPuzzle>;
   currentNodeRef: React.MutableRefObject<HTMLButtonElement | null>;
-  onStagePress: (tierId: PuzzleTierId, stage: number, unlocked: boolean) => void;
+  onStagePress: (tierId: PuzzleTierId, stage: number, unlocked: boolean, done: boolean) => void;
 }
 
 const BiomeZoneSection = memo(function BiomeZoneSection({
@@ -73,9 +73,7 @@ const BiomeZoneSection = memo(function BiomeZoneSection({
   isTierUnlocked,
   isUnveiling,
   maxUnlockedIdx,
-  completedSet,
   prestige,
-  tierStageMap,
   currentNodeRef,
   onStagePress
 }: BiomeZoneProps) {
@@ -145,9 +143,7 @@ const BiomeZoneSection = memo(function BiomeZoneSection({
         {stages.map((stage) => {
           const globalIdx = getPuzzleGlobalIndex(tier.id, stage);
           const unlocked = prestige > 0 || globalIdx <= maxUnlockedIdx;
-          const puzzleObj = tierStageMap.get(stage);
-          const done =
-            globalIdx < maxUnlockedIdx || (puzzleObj ? completedSet.has(puzzleObj.id) : false);
+          const done = prestige === 0 && globalIdx < maxUnlockedIdx;
           const isCurrent = prestige === 0 && globalIdx === maxUnlockedIdx;
 
           const offsetX = WINDING_X_PX[(stage - 1) % WINDING_X_PX.length];
@@ -227,12 +223,14 @@ const BiomeZoneSection = memo(function BiomeZoneSection({
                       : undefined
                   }
                   type="button"
-                  onClick={() => onStagePress(tier.id, stage, unlocked)}
+                  disabled={done}
+                  aria-disabled={done}
+                  onClick={() => onStagePress(tier.id, stage, unlocked, done)}
                   className={`biome-diamond-btn ${
                     done ? 'is-done' : isCurrent ? 'is-current' : unlocked ? 'is-open' : 'is-locked'
                   } ${biome.woodRings ? 'style-wood-ring' : ''}`}
                   aria-label={`${biome.title} Level ${stage} — ${
-                    done ? 'Completed' : unlocked ? 'Play' : 'Locked'
+                    done ? 'Completed (locked)' : unlocked ? 'Play' : 'Locked'
                   }`}
                 >
                   <span className="diamond-shadow-soft" aria-hidden="true" />
@@ -268,11 +266,13 @@ const BiomeZoneSection = memo(function BiomeZoneSection({
 
 export function PuzzlesHubScreen({
   progress,
+  isVisible = true,
   soundEnabled,
   hapticsEnabled,
   onStartPuzzle
 }: {
   progress: PuzzleProgressState;
+  isVisible?: boolean;
   soundEnabled: boolean;
   hapticsEnabled: boolean;
   onSelectTier?: (tier: PuzzleTierId) => void;
@@ -284,6 +284,7 @@ export function PuzzlesHubScreen({
   const [unlockToast, setUnlockToast] = useState<string | null>(null);
 
   const currentNodeRef = useRef<HTMLButtonElement | null>(null);
+  const hasAutoScrolledRef = useRef(false);
 
   const completedSet = useMemo(() => new Set(progress.completedIds), [progress.completedIds]);
   const maxUnlockedIdx = useMemo(() => resolveMaxUnlockedIndex(progress), [progress]);
@@ -329,18 +330,20 @@ export function PuzzlesHubScreen({
     }
   }, [currentUnlockedTierIdx]);
 
-  // Snap to active level on open
+  // Snap to active level once when tab is first shown (preserves scroll across instant tab switches!)
   useEffect(() => {
+    if (!isVisible || hasAutoScrolledRef.current) return;
+    hasAutoScrolledRef.current = true;
     const id = window.setTimeout(() => {
       currentNodeRef.current?.scrollIntoView({ behavior: 'auto', block: 'center' });
-    }, 50);
+    }, 30);
     return () => window.clearTimeout(id);
-  }, []);
+  }, [isVisible]);
 
   // High-FPS IntersectionObserver (zero scroll event reflow!) tracks whether active level is above or below viewport
   useEffect(() => {
     const el = currentNodeRef.current;
-    if (!el || typeof IntersectionObserver === 'undefined') return;
+    if (!el || !isVisible || typeof IntersectionObserver === 'undefined') return;
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -358,7 +361,7 @@ export function PuzzlesHubScreen({
 
     observer.observe(el);
     return () => observer.disconnect();
-  }, [activeMeta.tier, activeMeta.level]);
+  }, [activeMeta.tier, activeMeta.level, isVisible]);
 
   const scrollToCurrent = () => {
     triggerHaptic('light', hapticsEnabled);
@@ -378,7 +381,10 @@ export function PuzzlesHubScreen({
     onStartPuzzle(nextPuzzle);
   };
 
-  const handleOpenStage = (tierId: PuzzleTierId, stage: number, unlocked: boolean) => {
+  const handleOpenStage = (tierId: PuzzleTierId, stage: number, unlocked: boolean, done: boolean) => {
+    if (done) {
+      return;
+    }
     if (!unlocked) {
       triggerHaptic('error', hapticsEnabled);
       const idx = getPuzzleGlobalIndex(tierId, stage);

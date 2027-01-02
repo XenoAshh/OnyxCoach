@@ -2,6 +2,16 @@ import { useId } from 'react';
 import type { PieceSymbol } from 'chess.js';
 import type { PieceStyle } from '../engine/appSettings';
 
+const PIECE_SVG_MODULES = import.meta.glob<string>('../assets/pieces/*/*.svg', {
+  eager: true,
+  import: 'default'
+});
+
+function getPieceSvgUrl(pieceStyle: PieceStyle, color: 'w' | 'b', type: PieceSymbol): string | null {
+  const key = `../assets/pieces/${pieceStyle}/${color}${type.toUpperCase()}.svg`;
+  return PIECE_SVG_MODULES[key] ?? null;
+}
+
 export function ChessPieceSvg({
   type,
   color,
@@ -14,11 +24,19 @@ export function ChessPieceSvg({
   const uid = useId().replace(/:/g, '');
   const isWhite = color === 'w';
 
-  if (pieceStyle === 'flat') {
-    const fill = isWhite ? '#f8f6ef' : '#2c2b29';
-    const stroke = isWhite ? '#23201d' : '#141312';
-    const detail = isWhite ? '#23201d' : '#b8b4ae';
-    return <FlatPieceGlyph type={type} fill={fill} stroke={stroke} detail={detail} />;
+  if (pieceStyle !== 'neo') {
+    const svgUrl = getPieceSvgUrl(pieceStyle, color, type);
+    if (svgUrl) {
+      return (
+        <img
+          src={svgUrl}
+          alt=""
+          className="piece-svg piece-svg-ext"
+          draggable={false}
+          aria-hidden="true"
+        />
+      );
+    }
   }
 
   // Exact Chess.com Neo 2.5D grounded Staunton shader palette (no floating oval shadows)

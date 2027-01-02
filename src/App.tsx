@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { EloBracket, GameReviewSummary, ImportedGameMeta } from './types/chess';
 import type { PuzzleProgressState, PuzzleTierId, TrainingPuzzle } from './types/puzzles';
+import type { LearnLesson, LearnPart, LearnProgressState } from './types/learn';
 import { PUZZLES } from './data/puzzles';
+import { ALL_LEARN_LESSONS } from './data/learnCurriculum';
 import { StockfishAnalyzer } from './engine/stockfishWorker';
 import { analyzeGame, inferEloBracket, type AnalysisProgress } from './engine/gameAnalyzer';
 import { generateCoachCopy } from './engine/coachTemplates';
@@ -25,12 +27,18 @@ import {
   resolveMaxUnlockedIndex,
   savePuzzleProgress
 } from './engine/puzzleProgress';
+import {
+  loadLearnProgress,
+  recordLearnPartComplete
+} from './engine/learnProgress';
 import { HomeScreen } from './components/HomeScreen';
 import { SummaryScreen } from './components/SummaryScreen';
 import { ReviewScreen } from './components/ReviewScreen';
 import { BottomNav, type AppTab } from './components/BottomNav';
 import { PuzzlesHubScreen } from './components/PuzzlesHubScreen';
 import { PuzzleSolveScreen } from './components/PuzzleSolveScreen';
+import { LearnHubScreen } from './components/LearnHubScreen';
+import { LessonSolveScreen } from './components/LessonSolveScreen';
 import { SettingsScreen } from './components/SettingsScreen';
 
 type Screen = 'home' | 'summary' | 'review';
@@ -54,6 +62,10 @@ export function App() {
   const [dailyLoading, setDailyLoading] = useState(false);
   const [dailyError, setDailyError] = useState<string | null>(null);
   const [dailyDoneToday, setDailyDoneToday] = useState(() => isDailyCompletedToday());
+
+  // Learn progression & active lesson state
+  const [learnProgress, setLearnProgress] = useState<LearnProgressState>(() => loadLearnProgress());
+  const [activeLesson, setActiveLesson] = useState<LearnLesson | null>(null);
 
   const engineRef = useRef<StockfishAnalyzer | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -205,6 +217,21 @@ export function App() {
     setActivePuzzle(offlineDaily);
   };
 
+  const handleLearnPartComplete = (lesson: LearnLesson, part: LearnPart): boolean => {
+    const idx = ALL_LEARN_LESSONS.findIndex((l) => l.id === lesson.id);
+    const nextLesson = idx >= 0 && idx + 1 < ALL_LEARN_LESSONS.length ? ALL_LEARN_LESSONS[idx + 1] : null;
+    const { nextState, lessonCompleted } = recordLearnPartComplete(
+      learnProgress,
+      lesson.id,
+      part.id,
+      lesson.parts.length,
+      lesson.parts.map((pt) => pt.id),
+      nextLesson?.id ?? null
+    );
+    setLearnProgress(nextState);
+    return lessonCompleted;
+  };
+
   const latestProgressRef = useRef(puzzleProgress);
   latestProgressRef.current = puzzleProgress;
   const sessionPlayedRef = useRef<Set<string>>(new Set());
@@ -212,11 +239,13 @@ export function App() {
   const showFloatingNav =
     (activeTab === 'review' && screen === 'home') ||
     (activeTab === 'puzzles' && !activePuzzle) ||
+    (activeTab === 'learn' && !activeLesson) ||
     activeTab === 'settings';
 
   const isWideBoardMode =
     (activeTab === 'review' && screen === 'review') ||
-    (activeTab === 'puzzles' && Boolean(activePuzzle));
+    (activeTab === 'puzzles' && Boolean(activePuzzle)) ||
+    (activeTab === 'learn' && Boolean(activeLesson));
 
   return (
     <div className={`app-shell ${isWideBoardMode ? 'review-mode' : ''}`}>
@@ -240,72 +269,76 @@ export function App() {
         </div>
       )}
 
-      {activeTab === 'review' ? (
-        <>
-          {screen === 'home' && (
-            <HomeScreen
-              elo={elo}
-              onChangeElo={setElo}
-              analyzing={analyzing}
-              progress={progress}
-              onCancelAnalysis={handleCancelAnalysis}
-              onStartGameReview={handleStartGameReview}
-              dailyLoading={dailyLoading}
-              dailyError={dailyError}
-              dailyCompletedToday={dailyDoneToday}
-              onLaunchDaily={handleLaunchDaily}
-            />
-          )}
+      {/* Persistent Tab Panes — kept mounted for instant (0ms) bottom tab switching! */}
+      <div
+        className="tab-pane"
+        style={{ display: activeTab === 'review' && screen === 'home' ? 'block' : 'none' }}
+      >
+        <HomeScreen
+          elo={elo}
+          onChangeElo={setElo}
+          analyzing={analyzing}
+          progress={progress}
+          onCancelAnalysis={handleCancelAnalysis}
+          onStartGameReview={handleStartGameReview}
+          dailyLoading={dailyLoading}
+          dailyError={dailyError}
+          dailyCompletedToday={dailyDoneToday}
+          onLaunchDaily={handleLaunchDaily}
+        />
+      </div>
 
-          {screen === 'summary' && calibratedSummary && (
-            <SummaryScreen
-              summary={calibratedSummary}
-              elo={elo}
-              onChangeElo={setElo}
-              onBackHome={() => setScreen('home')}
-              onFlipBoard={() => setFlipped((f) => !f)}
-              onStartReview={(ply = 1) => {
-                setStartReviewPly(ply);
-                setScreen('review');
-              }}
-            />
-          )}
+      {activeTab === 'review' && screen === 'summary' && calibratedSummary && (
+        <SummaryScreen
+          summary={calibratedSummary}
+          elo={elo}
+          onChangeElo={setElo}
+          onBackHome={() => setScreen('home')}
+          onFlipBoard={() => setFlipped((f) => !f)}
+          onStartReview={(ply = 1) => {
+            setStartReviewPly(ply);
+            setScreen('review');
+          }}
+        />
+      )}
 
-          {screen === 'review' && calibratedSummary && (
-            <ReviewScreen
-              summary={calibratedSummary}
-              elo={elo}
-              initialPly={startReviewPly}
-              flipped={flipped}
-              settings={appSettings}
-              onChangeBoardTheme={(boardTheme: BoardTheme) => {
-                const next = { ...appSettings, boardTheme };
-                setAppSettings(next);
-                saveAppSettings(next);
-              }}
-              onFlipBoard={() => setFlipped((f) => !f)}
-              onChangeElo={setElo}
-              onBackToSummary={() => setScreen('summary')}
-            />
-          )}
-        </>
-      ) : activeTab === 'settings' ? (
-        <SettingsScreen
+      {activeTab === 'review' && screen === 'review' && calibratedSummary && (
+        <ReviewScreen
+          summary={calibratedSummary}
+          elo={elo}
+          initialPly={startReviewPly}
+          flipped={flipped}
           settings={appSettings}
-          completedCount={puzzleProgress.completedIds.length}
-          onUpdateSettings={(next) => {
+          onChangeBoardTheme={(boardTheme: BoardTheme) => {
+            const next = { ...appSettings, boardTheme };
             setAppSettings(next);
             saveAppSettings(next);
           }}
-          onResetProgress={() => {
-            sessionPlayedRef.current.clear();
-            const fresh = resetPuzzleProgress();
-            latestProgressRef.current = fresh;
-            setPuzzleProgress(fresh);
-            setActivePuzzle(null);
+          onFlipBoard={() => setFlipped((f) => !f)}
+          onChangeElo={setElo}
+          onBackToSummary={() => setScreen('summary')}
+        />
+      )}
+
+      <div
+        className="tab-pane"
+        style={{ display: activeTab === 'puzzles' && !activePuzzle ? 'block' : 'none' }}
+      >
+        <PuzzlesHubScreen
+          progress={puzzleProgress}
+          isVisible={activeTab === 'puzzles' && !activePuzzle}
+          soundEnabled={appSettings.soundEnabled}
+          hapticsEnabled={appSettings.hapticsEnabled}
+          onSelectTier={handleSelectTier}
+          onStartPuzzle={(p) => {
+            dailyReturnToReviewRef.current = false;
+            sessionPlayedRef.current.add(p.id);
+            setActivePuzzle(p);
           }}
         />
-      ) : activePuzzle ? (
+      </div>
+
+      {activeTab === 'puzzles' && activePuzzle && (
         <PuzzleSolveScreen
           puzzle={activePuzzle}
           progress={puzzleProgress}
@@ -352,19 +385,55 @@ export function App() {
             setActiveTab('settings');
           }}
         />
-      ) : (
-        <PuzzlesHubScreen
-          progress={puzzleProgress}
+      )}
+
+      <div
+        className="tab-pane"
+        style={{ display: activeTab === 'learn' && !activeLesson ? 'block' : 'none' }}
+      >
+        <LearnHubScreen
+          progress={learnProgress}
+          isVisible={activeTab === 'learn' && !activeLesson}
           soundEnabled={appSettings.soundEnabled}
           hapticsEnabled={appSettings.hapticsEnabled}
-          onSelectTier={handleSelectTier}
-          onStartPuzzle={(p) => {
-            dailyReturnToReviewRef.current = false;
-            sessionPlayedRef.current.add(p.id);
-            setActivePuzzle(p);
+          onStartLesson={(lesson) => setActiveLesson(lesson)}
+        />
+      </div>
+
+      {activeTab === 'learn' && activeLesson && (
+        <LessonSolveScreen
+          lesson={activeLesson}
+          settings={appSettings}
+          onPartComplete={handleLearnPartComplete}
+          onNextLesson={() => {
+            const idx = ALL_LEARN_LESSONS.findIndex((l) => l.id === activeLesson.id);
+            const next = idx >= 0 && idx + 1 < ALL_LEARN_LESSONS.length ? ALL_LEARN_LESSONS[idx + 1] : null;
+            setActiveLesson(next);
           }}
+          onBack={() => setActiveLesson(null)}
         />
       )}
+
+      <div
+        className="tab-pane"
+        style={{ display: activeTab === 'settings' ? 'block' : 'none' }}
+      >
+        <SettingsScreen
+          settings={appSettings}
+          completedCount={puzzleProgress.completedIds.length}
+          onUpdateSettings={(next) => {
+            setAppSettings(next);
+            saveAppSettings(next);
+          }}
+          onResetProgress={() => {
+            sessionPlayedRef.current.clear();
+            const fresh = resetPuzzleProgress();
+            latestProgressRef.current = fresh;
+            setPuzzleProgress(fresh);
+            setActivePuzzle(null);
+          }}
+        />
+      </div>
 
       {showFloatingNav && (
         <BottomNav
@@ -374,6 +443,7 @@ export function App() {
             dailyReturnToReviewRef.current = false;
             setActiveTab(tab);
             if (tab === 'puzzles') setActivePuzzle(null);
+            if (tab === 'learn') setActiveLesson(null);
           }}
         />
       )}

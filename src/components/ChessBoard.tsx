@@ -5,6 +5,11 @@ import type { BoardTheme, PieceStyle } from '../engine/appSettings';
 import { triggerHaptic } from '../engine/soundHaptics';
 import { ChessPieceSvg } from './ChessPieces';
 import { ClassificationBadge } from './ClassificationBadge';
+import {
+  getMiniLegalTargets,
+  isKingInCheckOnMiniBoard,
+  parseFenPlacement
+} from '../engine/miniBoard';
 
 export type { BoardTheme };
 
@@ -49,7 +54,7 @@ export const BOARD_THEMES: Record<
   },
   obsidian: {
     name: 'Obsidian Black',
-    subtitle: 'Sleek onyx glass studio contrast',
+    subtitle: 'Sleek onyx glass contrast',
     light: '#d8dce3',
     dark: '#464a55',
     highlightLight: '#fef08a',
@@ -57,6 +62,61 @@ export const BOARD_THEMES: Record<
     lightCoord: '#d8dce3',
     darkCoord: '#464a55',
     haloRing: 'rgba(226, 232, 240, 0.85)'
+  },
+  blue: {
+    name: 'Icy Blue',
+    subtitle: 'Crisp sky-slate arena',
+    light: '#e8eef5',
+    dark: '#5b82ab',
+    highlightLight: '#bae6fd',
+    highlightDark: '#67a9d4',
+    lightCoord: '#e8eef5',
+    darkCoord: '#5b82ab',
+    haloRing: 'rgba(125, 211, 252, 0.9)'
+  },
+  coral: {
+    name: 'Coral Sunset',
+    subtitle: 'Warm rose-terracotta wood',
+    light: '#f5e1d8',
+    dark: '#b85c54',
+    highlightLight: '#fde68a',
+    highlightDark: '#d98c58',
+    lightCoord: '#f5e1d8',
+    darkCoord: '#b85c54',
+    haloRing: 'rgba(251, 146, 60, 0.9)'
+  },
+  emerald: {
+    name: 'Emerald Jade',
+    subtitle: 'Deep botanical teal',
+    light: '#d9efe6',
+    dark: '#2f7f67',
+    highlightLight: '#bbf7d0',
+    highlightDark: '#52b788',
+    lightCoord: '#d9efe6',
+    darkCoord: '#2f7f67',
+    haloRing: 'rgba(52, 211, 153, 0.9)'
+  },
+  sandstone: {
+    name: 'Sandstone',
+    subtitle: 'Muted desert limestone',
+    light: '#efe6d5',
+    dark: '#a38968',
+    highlightLight: '#fef08a',
+    highlightDark: '#ccb25c',
+    lightCoord: '#efe6d5',
+    darkCoord: '#a38968',
+    haloRing: 'rgba(250, 204, 21, 0.88)'
+  },
+  midnight: {
+    name: 'Midnight Violet',
+    subtitle: 'Moody indigo tournament',
+    light: '#dcd8ee',
+    dark: '#564d7a',
+    highlightLight: '#c4b5fd',
+    highlightDark: '#8b7cc2',
+    lightCoord: '#dcd8ee',
+    darkCoord: '#564d7a',
+    haloRing: 'rgba(167, 139, 250, 0.9)'
   }
 };
 
@@ -99,6 +159,8 @@ export function ChessBoard({
   evalLabel = '0.0',
   hintSquare = null,
   evalHidden = false,
+  miniMode = false,
+  starSquares = [],
   onMoveAttempt
 }: {
   fen: string;
@@ -115,6 +177,8 @@ export function ChessBoard({
   evalLabel?: string;
   hintSquare?: string | null;
   evalHidden?: boolean;
+  miniMode?: boolean;
+  starSquares?: string[];
   onMoveAttempt?: (from: string, to: string) => void;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
@@ -137,28 +201,49 @@ export function ChessBoard({
 
   const palette = BOARD_THEMES[boardTheme] || BOARD_THEMES.green;
 
+  const miniState = useMemo(() => {
+    if (!miniMode) return null;
+    return parseFenPlacement(fen);
+  }, [miniMode, fen]);
+
   const chess = useMemo(() => {
+    if (miniMode) return null;
     try {
       return new Chess(fen);
     } catch {
       return new Chess();
     }
-  }, [fen]);
+  }, [miniMode, fen]);
+
+  const currentTurn: 'w' | 'b' = miniState ? miniState.turn : chess ? chess.turn() : 'w';
+  const starSet = useMemo(() => new Set(starSquares), [starSquares]);
 
   const activeSource = draggingFrom || selected;
 
   const legalTargets = useMemo(() => {
     if (!interactive || !activeSource) return new Set<string>();
+    if (miniState) {
+      return new Set(getMiniLegalTargets(miniState.board, activeSource, true));
+    }
+    if (!chess) return new Set<string>();
     try {
       const mvs = chess.moves({ square: activeSource as Square, verbose: true });
       return new Set(mvs.map((m) => m.to));
     } catch {
       return new Set<string>();
     }
-  }, [chess, interactive, activeSource]);
+  }, [miniState, chess, interactive, activeSource]);
 
   const kingCheckSquare = useMemo(() => {
-    if (!chess.inCheck()) return null;
+    if (miniState) {
+      if (!isKingInCheckOnMiniBoard(miniState.board, currentTurn)) return null;
+      return (
+        Object.keys(miniState.board).find(
+          (sq) => miniState.board[sq].type === 'k' && miniState.board[sq].color === currentTurn
+        ) ?? null
+      );
+    }
+    if (!chess || !chess.inCheck()) return null;
     const turn = chess.turn();
     const b = chess.board();
     for (let r = 0; r < 8; r++) {
@@ -170,9 +255,24 @@ export function ChessBoard({
       }
     }
     return null;
-  }, [chess]);
+  }, [miniState, chess, currentTurn]);
 
-  const board = chess.board();
+  const board = useMemo(() => {
+    if (miniState) {
+      const rows: Array<Array<{ type: PieceSymbol; color: 'w' | 'b' } | null>> = [];
+      for (let r = 0; r < 8; r++) {
+        const row: Array<{ type: PieceSymbol; color: 'w' | 'b' } | null> = [];
+        for (let f = 0; f < 8; f++) {
+          const sq = `${FILES[f]}${RANKS[r]}`;
+          const mp = miniState.board[sq];
+          row.push(mp ? { type: mp.type, color: mp.color } : null);
+        }
+        rows.push(row);
+      }
+      return rows;
+    }
+    return chess ? chess.board() : [];
+  }, [miniState, chess]);
   const displayRows = flipped ? [...Array(8).keys()].reverse() : [...Array(8).keys()];
   const displayCols = flipped ? [...Array(8).keys()].reverse() : [...Array(8).keys()];
 
@@ -199,7 +299,11 @@ export function ChessBoard({
     const sq = getSquareAtClientPoint(e.clientX, e.clientY, rect, flipped);
     if (!sq) return;
 
-    const piece = chess.get(sq as Square);
+    const piece = miniState
+      ? miniState.board[sq] ?? null
+      : chess
+        ? chess.get(sq as Square) ?? null
+        : null;
 
     // If a piece is already selected and user taps a legal destination directly, trigger immediately!
     if (selected && legalTargets.has(sq)) {
@@ -212,11 +316,13 @@ export function ChessBoard({
       return;
     }
 
-    if (piece && piece.color === chess.turn()) {
+    if (piece && piece.color === currentTurn) {
       e.preventDefault();
-      const legalSet = new Set(
-        chess.moves({ square: sq as Square, verbose: true }).map((m) => m.to)
-      );
+      const legalSet = miniState
+        ? new Set(getMiniLegalTargets(miniState.board, sq, true))
+        : new Set(
+            (chess?.moves({ square: sq as Square, verbose: true }) ?? []).map((m) => m.to)
+          );
       dragStateRef.current = {
         pointerId: e.pointerId,
         from: sq,
@@ -407,10 +513,24 @@ export function ChessBoard({
 
                   {isHint && <div className="puzzle-focus-ring" />}
 
+                  {starSet.has(sq) && (
+                    <span className="learn-star-marker" aria-label="Target star">
+                      <svg viewBox="0 0 24 24" width="66%" height="66%" aria-hidden="true">
+                        <path
+                          d="M12 2l2.9 6.26L22 9.27l-5 4.87L18.18 22 12 18.27 5.82 22 7 14.14l-5-4.87 7.1-1.01z"
+                          fill="#facc15"
+                          stroke="#92400e"
+                          strokeWidth="1.4"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    </span>
+                  )}
+
                   {piece && (
                     <div
                       className={`piece-wrap ${isBeingDragged ? 'is-drag-source' : ''} ${
-                        interactive && piece.color === chess.turn() ? 'is-draggable' : ''
+                        interactive && piece.color === currentTurn ? 'is-draggable' : ''
                       }`}
                     >
                       <ChessPieceSvg type={piece.type} color={piece.color} pieceStyle={pieceStyle} />

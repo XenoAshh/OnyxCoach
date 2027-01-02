@@ -1,5 +1,46 @@
-export type BoardTheme = 'green' | 'brown' | 'obsidian';
-export type PieceStyle = 'neo' | 'flat';
+export type BoardTheme =
+  | 'green'
+  | 'brown'
+  | 'obsidian'
+  | 'blue'
+  | 'coral'
+  | 'emerald'
+  | 'sandstone'
+  | 'midnight';
+
+export type PieceStyle = 'neo' | 'chessnut' | 'rhosgfx' | 'fantasy' | 'spatial' | 'celtic';
+
+export const VALID_BOARD_THEMES: BoardTheme[] = [
+  'green',
+  'brown',
+  'obsidian',
+  'blue',
+  'coral',
+  'emerald',
+  'sandstone',
+  'midnight'
+];
+
+export const PIECE_SET_META: Record<
+  PieceStyle,
+  { name: string; subtitle: string; license: string }
+> = {
+  neo: { name: 'Neo 2.5D', subtitle: 'Signature default', license: 'Built-in' },
+  chessnut: { name: 'Chessnut', subtitle: 'Crisp sculpted classic', license: 'Apache 2.0' },
+  rhosgfx: { name: 'RhosGFX', subtitle: 'Bold modern minimal', license: 'CC0' },
+  fantasy: { name: 'Fantasy', subtitle: 'Royal gothic serif', license: 'MIT' },
+  spatial: { name: 'Spatial', subtitle: '3D bevelled arcade', license: 'MIT' },
+  celtic: { name: 'Celtic', subtitle: 'Carved heirloom knots', license: 'MIT' }
+};
+
+export const VALID_PIECE_STYLES: PieceStyle[] = [
+  'neo',
+  'chessnut',
+  'rhosgfx',
+  'fantasy',
+  'spatial',
+  'celtic'
+];
 
 export interface AppSettings {
   boardTheme: BoardTheme;
@@ -24,12 +65,12 @@ export function loadAppSettings(): AppSettings {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS };
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
-    const validTheme: BoardTheme =
-      parsed.boardTheme === 'green' || parsed.boardTheme === 'brown' || parsed.boardTheme === 'obsidian'
-        ? parsed.boardTheme
-        : DEFAULT_SETTINGS.boardTheme;
-    const validPiece: PieceStyle =
-      parsed.pieceStyle === 'neo' || parsed.pieceStyle === 'flat' ? parsed.pieceStyle : DEFAULT_SETTINGS.pieceStyle;
+    const validTheme: BoardTheme = VALID_BOARD_THEMES.includes(parsed.boardTheme as BoardTheme)
+      ? (parsed.boardTheme as BoardTheme)
+      : DEFAULT_SETTINGS.boardTheme;
+    const validPiece: PieceStyle = VALID_PIECE_STYLES.includes(parsed.pieceStyle as PieceStyle)
+      ? (parsed.pieceStyle as PieceStyle)
+      : DEFAULT_SETTINGS.pieceStyle;
     return {
       boardTheme: validTheme,
       pieceStyle: validPiece,

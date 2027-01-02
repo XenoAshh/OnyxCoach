@@ -1,6 +1,6 @@
-import { Compass, Settings, Sparkles } from 'lucide-react';
+import { Compass, GraduationCap, Settings, Sparkles } from 'lucide-react';
 
-export type AppTab = 'review' | 'puzzles' | 'settings';
+export type AppTab = 'review' | 'puzzles' | 'learn' | 'settings';
 
 export function BottomNav({
   activeTab,
@@ -11,7 +11,8 @@ export function BottomNav({
   hasActiveReview: boolean;
   onSelectTab: (tab: AppTab) => void;
 }) {
-  const activeIdx = activeTab === 'review' ? 0 : activeTab === 'puzzles' ? 1 : 2;
+  const activeIdx =
+    activeTab === 'review' ? 0 : activeTab === 'puzzles' ? 1 : activeTab === 'learn' ? 2 : 3;
 
   return (
     <nav className="floating-nav-dock" aria-label="Primary Navigation">
@@ -21,7 +22,7 @@ export function BottomNav({
         aria-label="App Sections"
         style={{
           ['--active-idx' as string]: activeIdx,
-          ['--tab-count' as string]: 3
+          ['--tab-count' as string]: 4
         }}
       >
         <span className="floating-nav-slider" aria-hidden="true" />
@@ -51,6 +52,19 @@ export function BottomNav({
             <Compass size={18} />
           </span>
           <span className="floating-nav-label">Puzzles</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'learn'}
+          className={`floating-nav-btn ${activeTab === 'learn' ? 'active' : ''}`}
+          onClick={() => onSelectTab('learn')}
+        >
+          <span className="floating-nav-icon">
+            <GraduationCap size={18} />
+          </span>
+          <span className="floating-nav-label">Learn</span>
         </button>
 
         <button

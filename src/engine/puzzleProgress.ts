@@ -81,14 +81,14 @@ export function getLevelMetaFromGlobalIndex(globalIndex: number): {
 
 /**
  * Points required to fill the bar and complete a specific level (0..159).
- * Early Wood levels take ~3 clean solves (45..100 pts) and gradually scale
- * through Iron..Obsidian (~4-10 puzzles per level), matching Chess.com's pace.
+ * Early Wood levels require ~4-5 clean solves (115..191 pts) and gradually scale
+ * through Iron..Obsidian (~6-10 puzzles per level).
  */
 export function getLevelGoalPoints(globalIndex: number): number {
   const clamped = Math.max(0, Math.min(159, Math.floor(globalIndex)));
   const tierIdx = Math.floor(clamped / 20);
   const levelInTier = (clamped % 20) + 1; // 1..20
-  return Math.round(45 + tierIdx * 24 + (levelInTier - 1) * (3 + tierIdx * 0.8));
+  return Math.round(115 + tierIdx * 24 + (levelInTier - 1) * (4 + tierIdx * 0.6));
 }
 
 export function resolveMaxUnlockedIndex(state: PuzzleProgressState): number {
