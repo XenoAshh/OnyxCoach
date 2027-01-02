@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Search, Sparkles, Upload, Clock, ChevronRight, X } from 'lucide-react';
+import { CalendarCheck, CheckCircle2, Search, Shuffle, Sparkles, Upload, Clock, ChevronRight, X } from 'lucide-react';
 import type { ChessComProfile, EloBracket, ImportedGameMeta } from '../types/chess';
 import type { AnalysisProgress } from '../engine/gameAnalyzer';
 import { apiUrl } from '../engine/apiConfig';
@@ -32,7 +32,11 @@ export function HomeScreen({
   analyzing,
   progress,
   onCancelAnalysis,
-  onStartGameReview
+  onStartGameReview,
+  dailyLoading = false,
+  dailyError = null,
+  dailyCompletedToday = false,
+  onLaunchDaily
 }: {
   elo: EloBracket;
   onChangeElo: (e: EloBracket) => void;
@@ -40,6 +44,10 @@ export function HomeScreen({
   progress: AnalysisProgress | null;
   onCancelAnalysis: () => void;
   onStartGameReview: (pgn: string, meta?: ImportedGameMeta, username?: string) => void;
+  dailyLoading?: boolean;
+  dailyError?: string | null;
+  dailyCompletedToday?: boolean;
+  onLaunchDaily?: (mode?: 'today' | 'shuffle') => void;
 }) {
   const [username, setUsername] = useState(() => localStorage.getItem('gc_chesscom_user') || '');
   const [loadingGames, setLoadingGames] = useState(false);
@@ -397,6 +405,53 @@ export function HomeScreen({
             </div>
           )}
         </section>
+
+        {onLaunchDaily && (
+          <section className="bento-card bento-span-2 daily-review-banner" aria-label="Daily Tactical Puzzle">
+            <div className="daily-review-left">
+              <div className="daily-review-icon-box" aria-hidden="true">
+                {dailyCompletedToday ? <CheckCircle2 size={20} color="#81b64c" /> : <CalendarCheck size={20} color="#f5b841" />}
+              </div>
+              <div className="daily-review-copy">
+                <div className="daily-review-eyebrow">
+                  <span>{dailyCompletedToday ? 'Completed Today' : 'Daily Puzzle'}</span>
+                </div>
+                <strong className="daily-review-title">Sharpen one tactic every day</strong>
+                <span className="daily-review-sub">
+                  Fresh puzzle rotation with 3-step Hint support
+                </span>
+              </div>
+            </div>
+
+            <div className="daily-review-actions">
+              <button
+                type="button"
+                className="icon-btn daily-shuffle-btn"
+                disabled={dailyLoading}
+                onClick={() => onLaunchDaily('shuffle')}
+                title="Try a different daily puzzle"
+              >
+                <Shuffle size={15} />
+                <span>New</span>
+              </button>
+              <button
+                type="button"
+                className="emerald-3d-btn daily-play-btn"
+                disabled={dailyLoading}
+                onClick={() => onLaunchDaily('today')}
+              >
+                <span>{dailyLoading ? 'Loading…' : dailyCompletedToday ? 'Replay' : 'Solve'}</span>
+                <ChevronRight size={16} />
+              </button>
+            </div>
+
+            {dailyError && (
+              <div role="alert" className="daily-review-error">
+                {dailyError}
+              </div>
+            )}
+          </section>
+        )}
       </div>
     </main>
   );

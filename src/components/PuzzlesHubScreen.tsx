@@ -2,689 +2,558 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
-  Calendar,
   Check,
-  ChevronRight,
   Crown,
   Flame,
+  Layers,
   Lock,
   Play,
   Sparkles,
   X
 } from 'lucide-react';
-import type { PuzzleProgressState, PuzzleTierId, PuzzleTierMeta, TrainingPuzzle } from '../types/puzzles';
+import type { PuzzleProgressState, PuzzleTierId, TrainingPuzzle } from '../types/puzzles';
 import { PUZZLE_TIERS, PUZZLES, TIER_MAP } from '../data/puzzles';
 import {
+  getLastSeenUnlockedTierIndex,
   getLevelGoalPoints,
   getLevelMetaFromGlobalIndex,
   getPuzzleGlobalIndex,
   isPuzzleUnlocked,
   pickNextPuzzleForLevel,
-  resolveMaxUnlockedIndex
+  resolveMaxUnlockedIndex,
+  setLastSeenUnlockedTierIndex,
+  TIER_ORDER
 } from '../engine/puzzleProgress';
 import { playChessSound, triggerHaptic } from '../engine/soundHaptics';
+import { BIOME_THEMES, BiomeLandmarkArt, TIER_SCENERY_SLOTS } from './BiomeScenery';
 import { CoachAvatar } from './CoachAvatar';
 
-// Zigzag horizontal offset balanced safely inside narrow mobile viewports (-20px to +22px)
-const WINDING_X = [-20, -8, 10, 22, 12, -4, -18, -6, 12, 22, 8, -10, -18, -4, 10, 18, 6, -12, -20, 0];
+// Horizontal percentage offsets (-22% to +22%) for organic winding trail inside phone & tablet screens
+const WINDING_X_PCT = [
+  -16, -5, 10, 21, 12, -4, -18, -8, 10, 22, 11, -7, -20, -6, 11, 20, 7, -11, -18, 0
+];
 
-const TIERS_ASCENDING_TOP_DOWN = [...PUZZLE_TIERS].reverse();
+// Render Obsidian at top -> Wood at bottom (Chess.com climb direction)
+const TIERS_TOP_DOWN = [...PUZZLE_TIERS].reverse();
 
-function RealmLandmarkSvg({ tierId, accent }: { tierId: PuzzleTierId; accent: string }) {
-  switch (tierId) {
-    case 'wood':
-      return (
-        <svg viewBox="0 0 64 48" className="realm-landmark-svg" aria-hidden="true">
-          <path d="M12 36h40v4H12z" fill="rgba(0,0,0,0.28)" />
-          <path d="M18 36V22l14-10 14 10v14H18z" fill="#7c5333" stroke="#3e2715" strokeWidth="1.6" />
-          <path d="M14 23l18-13 18 13" fill="none" stroke="#b9895e" strokeWidth="2.6" strokeLinecap="round" />
-          <rect x="28" y="25" width="8" height="11" rx="1.5" fill="#462b16" />
-          <path d="M8 36l6-14 6 14H8z" fill="#4d7c43" />
-          <path d="M46 36l5-12 5 12H46z" fill="#3f6a37" />
-        </svg>
-      );
-    case 'iron':
-      return (
-        <svg viewBox="0 0 64 48" className="realm-landmark-svg" aria-hidden="true">
-          <path d="M16 37h32v4H16z" fill="rgba(0,0,0,0.28)" />
-          <path d="M20 37V19h24v18H20z" fill="#475569" stroke="#94a3b8" strokeWidth="1.5" />
-          <path d="M17 19V11h6v4h6v-4h6v4h6v-4h6v8H17z" fill="#64748b" stroke="#cbd5e1" strokeWidth="1.3" />
-          <path d="M28 37v-9a4 4 0 0 1 8 0v9H28z" fill="#1e293b" />
-        </svg>
-      );
-    case 'bronze':
-      return (
-        <svg viewBox="0 0 64 48" className="realm-landmark-svg" aria-hidden="true">
-          <path d="M16 38h32l-4-16H20l-4 16z" fill="#92522d" stroke="#e29d70" strokeWidth="1.4" />
-          <circle cx="32" cy="18" r="9" fill="#c07346" stroke="#fed7aa" strokeWidth="1.5" />
-          <path d="M32 12v12M26 18h12" stroke="#fff7ed" strokeWidth="1.6" strokeLinecap="round" />
-        </svg>
-      );
-    case 'silver':
-      return (
-        <svg viewBox="0 0 64 48" className="realm-landmark-svg" aria-hidden="true">
-          <path d="M18 38l6-22 8-8 8 8 6 22H18z" fill="#94a3b8" stroke="#f8fafc" strokeWidth="1.5" />
-          <path d="M32 8v30" stroke="#e2e8f0" strokeWidth="1.4" />
-          <circle cx="32" cy="21" r="4.5" fill="#f1f5f9" />
-        </svg>
-      );
-    case 'gold':
-      return (
-        <svg viewBox="0 0 64 48" className="realm-landmark-svg" aria-hidden="true">
-          <path d="M20 14h24l-3 12c-2 5-16 5-18 0l-3-12z" fill="#eab308" stroke="#fef08a" strokeWidth="1.5" />
-          <path d="M15 16c-3 0-4 6 2 8M49 16c3 0 4 6-2 8" fill="none" stroke="#fde047" strokeWidth="2" strokeLinecap="round" />
-          <path d="M30 29h4v6h-4zM23 35h18v4H23z" fill="#ca8a04" stroke="#fef08a" strokeWidth="1.2" />
-        </svg>
-      );
-    case 'platinum':
-      return (
-        <svg viewBox="0 0 64 48" className="realm-landmark-svg" aria-hidden="true">
-          <polygon points="32,6 46,24 32,41 18,24" fill="#38bdf8" fillOpacity="0.3" stroke="#bae6fd" strokeWidth="1.8" />
-          <polygon points="32,12 40,24 32,35 24,24" fill={accent} fillOpacity="0.7" />
-        </svg>
-      );
-    case 'diamond':
-      return (
-        <svg viewBox="0 0 64 48" className="realm-landmark-svg" aria-hidden="true">
-          <polygon points="20,13 44,13 52,22 32,40 12,22" fill="#818cf8" fillOpacity="0.45" stroke="#e0e7ff" strokeWidth="1.7" />
-          <path d="M12 22h40M20 13l6 9 6 18M44 13l-6 9-6 18" fill="none" stroke="#c7d2fe" strokeWidth="1.2" />
-        </svg>
-      );
-    case 'obsidian':
-      return (
-        <svg viewBox="0 0 64 48" className="realm-landmark-svg" aria-hidden="true">
-          <path d="M16 37l4-20 8 7 4-14 4 14 8-7 4 20H16z" fill="#18181b" stroke="#e4e4e7" strokeWidth="1.7" strokeLinejoin="round" />
-          <circle cx="32" cy="9" r="2.6" fill="#ffffff" />
-          <path d="M14 37h36v3H14z" fill="#e4e4e7" />
-        </svg>
-      );
-  }
+function CloudClusterSvg({ side, tint }: { side: 'left' | 'right'; tint?: string }) {
+  const mirror = side === 'right' ? 'scale(-1, 1)' : undefined;
+  return (
+    <svg
+      viewBox="0 0 260 164"
+      className={`cloud-cluster-svg cloud-${side}`}
+      style={mirror ? { transform: mirror } : undefined}
+      preserveAspectRatio="none"
+      aria-hidden="true"
+    >
+      <path
+        d="M-10,144 L-10,22 C18,6 52,14 68,38 C86,20 124,22 140,46 C164,34 198,48 206,74 C232,76 248,96 244,120 C248,142 222,158 192,148 C164,162 126,162 98,148 C68,162 28,160 -10,144 Z"
+        fill={tint || '#bdd0e4'}
+        opacity="0.72"
+      />
+      <path
+        d="M-10,136 L-10,32 C16,18 46,24 62,46 C82,28 116,32 132,54 C156,42 188,54 194,80 C220,82 232,102 224,122 C226,142 204,154 176,144 C150,156 116,156 90,142 C60,156 24,152 -10,136 Z"
+        fill="#dce9f6"
+      />
+      <path
+        d="M-10,128 L-10,44 C14,32 42,36 56,56 C76,40 108,44 122,64 C144,54 174,66 178,90 C200,92 212,108 204,126 C204,142 184,150 158,140 C134,150 104,150 80,136 C54,148 20,144 -10,128 Z"
+        fill="#eef5fc"
+      />
+    </svg>
+  );
 }
 
 export function PuzzlesHubScreen({
   progress,
-  dailyLoading,
-  dailyError,
   soundEnabled,
   hapticsEnabled,
   onSelectTier,
-  onStartPuzzle,
-  onLaunchDaily
+  onStartPuzzle
 }: {
   progress: PuzzleProgressState;
-  dailyLoading: boolean;
-  dailyError: string | null;
   soundEnabled: boolean;
   hapticsEnabled: boolean;
   onSelectTier: (tier: PuzzleTierId) => void;
   onStartPuzzle: (puzzle: TrainingPuzzle) => void;
-  onLaunchDaily: () => void;
 }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [lockedNotice, setLockedNotice] = useState<string | null>(null);
-  const [activeStoneVisible, setActiveStoneVisible] = useState(true);
-  const [activeAboveView, setActiveAboveView] = useState(false);
+  const [jumpDir, setJumpDir] = useState<'up' | 'down' | null>(null);
+  const [unveilingTierIdx, setUnveilingTierIdx] = useState<number | null>(null);
+  const [unlockToast, setUnlockToast] = useState<string | null>(null);
 
+  const currentNodeRef = useRef<HTMLButtonElement | null>(null);
   const tierRefs = useRef<Record<string, HTMLElement | null>>({});
-  const activeStoneRef = useRef<HTMLButtonElement | null>(null);
-  const didInitialScrollRef = useRef(false);
-  const noticeTimerRef = useRef<number | null>(null);
 
   const completedSet = useMemo(() => new Set(progress.completedIds), [progress.completedIds]);
-  const maxUnlockedIndex = useMemo(() => resolveMaxUnlockedIndex(progress), [progress]);
-  const frontierLevelMeta = useMemo(
-    () => getLevelMetaFromGlobalIndex(maxUnlockedIndex),
-    [maxUnlockedIndex]
-  );
-  const frontierTierMeta: PuzzleTierMeta = TIER_MAP[frontierLevelMeta.tier] || TIER_MAP.wood;
-  const activeTierMeta: PuzzleTierMeta = TIER_MAP[progress.selectedTier] || frontierTierMeta;
-  const frontierGoalXp = useMemo(
-    () => getLevelGoalPoints(maxUnlockedIndex),
-    [maxUnlockedIndex]
-  );
-  const frontierPct = Math.min(100, Math.round((progress.levelXp / frontierGoalXp) * 100));
-  const remainingPoints = Math.max(1, frontierGoalXp - progress.levelXp);
+  const maxUnlockedIdx = useMemo(() => resolveMaxUnlockedIndex(progress), [progress]);
+  const activeMeta = useMemo(() => getLevelMetaFromGlobalIndex(maxUnlockedIdx), [maxUnlockedIdx]);
+  const currentUnlockedTierIdx = Math.floor(maxUnlockedIdx / 20);
+  const activeTierMeta = TIER_MAP[activeMeta.tier] || PUZZLE_TIERS[0];
+  const activeBiome = BIOME_THEMES[activeTierMeta.id];
 
-  // Core 20 milestone levels displayed per realm (backed by all 492 puzzles in vault)
-  const puzzlesByTier = useMemo(() => {
-    const grouped: Record<PuzzleTierId, TrainingPuzzle[]> = {
-      wood: [],
-      iron: [],
-      bronze: [],
-      silver: [],
-      gold: [],
-      platinum: [],
-      diamond: [],
-      obsidian: []
-    };
-    for (const p of PUZZLES) {
-      if (!p.variant || p.variant === 'core') {
-        grouped[p.tier].push(p);
+  const levelGoal = useMemo(() => getLevelGoalPoints(maxUnlockedIdx), [maxUnlockedIdx]);
+  const levelProgressRatio = Math.max(0.05, Math.min(1, progress.levelXp / Math.max(1, levelGoal)));
+
+  const tierStageMap = useMemo(() => {
+    const map = new Map<PuzzleTierId, Map<number, TrainingPuzzle>>();
+    for (const tier of PUZZLE_TIERS) {
+      map.set(tier.id, new Map<number, TrainingPuzzle>());
+    }
+    for (const puzzle of PUZZLES) {
+      if (puzzle.variant && puzzle.variant !== 'core') continue;
+      const stageMap = map.get(puzzle.tier);
+      if (stageMap && !stageMap.has(puzzle.stage)) {
+        stageMap.set(puzzle.stage, puzzle);
       }
     }
-    return grouped;
+    return map;
   }, []);
 
-  const currentFrontierPuzzle = useMemo(() => {
-    const list = puzzlesByTier[frontierLevelMeta.tier] || [];
-    return list.find((p) => p.stage === frontierLevelMeta.level) || list[0] || PUZZLES[0];
-  }, [frontierLevelMeta.level, frontierLevelMeta.tier, puzzlesByTier]);
-
-  const totalSolvedCount = completedSet.size;
-  const levelsClearedInTier = useMemo(() => {
-    const tierOffset = Math.floor(maxUnlockedIndex / 20) * 20;
-    const targetTierStart = puzzlesByTier[frontierTierMeta.id]
-      ? getPuzzleGlobalIndex(frontierTierMeta.id, 1)
-      : tierOffset;
-    if (progress.prestige > 0) return 20;
-    if (maxUnlockedIndex < targetTierStart) return 0;
-    return Math.min(20, maxUnlockedIndex - targetTierStart);
-  }, [frontierTierMeta.id, maxUnlockedIndex, progress.prestige, puzzlesByTier]);
-
-  // Auto-scroll right to the active level diamond on mount
+  // Trigger dramatic Chess.com cloud-parting reveal when crossing into a new tier!
   useEffect(() => {
-    const target = activeStoneRef.current;
-    if (!target) return;
-    if (!didInitialScrollRef.current) {
-      didInitialScrollRef.current = true;
-      window.requestAnimationFrame(() => {
-        target.scrollIntoView({ block: 'center', behavior: 'auto' });
-      });
-    }
-  }, [currentFrontierPuzzle.id]);
-
-  // Observe whether active level is off-screen to show sticky Jump FAB
-  useEffect(() => {
-    const target = activeStoneRef.current;
-    if (!target || typeof IntersectionObserver === 'undefined') return;
-    const obs = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[0];
-        if (!entry) return;
-        setActiveStoneVisible(entry.isIntersecting);
-        setActiveAboveView(entry.boundingClientRect.top < window.innerHeight * 0.45);
-      },
-      { threshold: 0.1 }
-    );
-    obs.observe(target);
-    return () => obs.disconnect();
-  }, [currentFrontierPuzzle.id]);
-
-  const showToastNotice = (msg: string) => {
-    setLockedNotice(msg);
-    if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
-    noticeTimerRef.current = window.setTimeout(() => {
-      setLockedNotice(null);
-    }, 2800);
-  };
-
-  const scrollToTier = (tierId: PuzzleTierId) => {
-    onSelectTier(tierId);
-    setDrawerOpen(false);
-    playChessSound('tap', soundEnabled);
-    const el = tierRefs.current[tierId];
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-  };
-
-  const scrollToActiveStone = () => {
-    playChessSound('tap', soundEnabled);
-    activeStoneRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  };
-
-  const handleStoneClick = (puzzle: TrainingPuzzle, unlocked: boolean) => {
-    if (!unlocked) {
-      playChessSound('wrong', soundEnabled);
-      triggerHaptic('error', hapticsEnabled);
-      showToastNotice(
-        `Locked: Earn ${remainingPoints} more pts in ${frontierTierMeta.name} Lv ${frontierLevelMeta.level} to advance!`
-      );
+    const lastSeen = getLastSeenUnlockedTierIndex();
+    if (lastSeen < 0) {
+      setLastSeenUnlockedTierIndex(currentUnlockedTierIdx);
       return;
     }
-    playChessSound('tap', soundEnabled);
+    if (currentUnlockedTierIdx > lastSeen) {
+      setUnveilingTierIdx(currentUnlockedTierIdx);
+      const tierName = PUZZLE_TIERS[currentUnlockedTierIdx]?.name || 'New Realm';
+      setUnlockToast(`${tierName} Unlocked! Clouds clearing...`);
+      const timer = window.setTimeout(() => {
+        setLastSeenUnlockedTierIndex(currentUnlockedTierIdx);
+        setUnveilingTierIdx(null);
+        setUnlockToast(null);
+      }, 2400);
+      return () => window.clearTimeout(timer);
+    }
+  }, [currentUnlockedTierIdx]);
+
+  // Smooth scroll directly to current frontier level on mount
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      currentNodeRef.current?.scrollIntoView({ behavior: 'auto', block: 'center' });
+    }, 60);
+    return () => window.clearTimeout(id);
+  }, []);
+
+  // Track if user scrolled away from current active stone so jump arrow updates direction
+  useEffect(() => {
+    const checkViewport = () => {
+      const el = currentNodeRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const vh = window.innerHeight || 800;
+      if (rect.top < 84) {
+        setJumpDir('up');
+      } else if (rect.bottom > vh - 190) {
+        setJumpDir('down');
+      } else {
+        setJumpDir(null);
+      }
+    };
+    window.addEventListener('scroll', checkViewport, { passive: true });
+    const id = window.setTimeout(checkViewport, 220);
+    return () => {
+      window.removeEventListener('scroll', checkViewport);
+      window.clearTimeout(id);
+    };
+  }, [activeMeta.tier, activeMeta.level]);
+
+  const scrollToCurrent = () => {
     triggerHaptic('light', hapticsEnabled);
-    const queued = pickNextPuzzleForLevel(PUZZLES, progress, puzzle.tier, puzzle.stage, new Set());
-    onStartPuzzle(queued);
+    currentNodeRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
+  const handleSolveCurrent = () => {
+    triggerHaptic('medium', hapticsEnabled);
+    playChessSound('move', soundEnabled);
+    const nextPuzzle = pickNextPuzzleForLevel(
+      PUZZLES,
+      progress,
+      activeMeta.tier,
+      activeMeta.level,
+      new Set()
+    );
+    onStartPuzzle(nextPuzzle);
+  };
+
+  const handleOpenStage = (tierId: PuzzleTierId, stage: number, unlocked: boolean) => {
+    if (!unlocked) {
+      triggerHaptic('error', hapticsEnabled);
+      const idx = getPuzzleGlobalIndex(tierId, stage);
+      const remaining = Math.max(1, idx - maxUnlockedIdx);
+      setLockedNotice(
+        `Complete ${remaining} more level${remaining === 1 ? '' : 's'} to unlock ${BIOME_THEMES[tierId].title} ${stage}`
+      );
+      window.setTimeout(() => setLockedNotice(null), 2600);
+      return;
+    }
+    triggerHaptic('light', hapticsEnabled);
+    playChessSound('move', soundEnabled);
+    const target =
+      tierStageMap.get(tierId)?.get(stage) ||
+      pickNextPuzzleForLevel(PUZZLES, progress, tierId, stage, new Set());
+    onStartPuzzle(target);
   };
 
   return (
-    <div className="puzzles-hub-shell page-enter">
-      {/* Compact Sticky Top Adventure Header */}
-      <header className="puzzles-topbar">
-        <div className="brand-row-mini">
-          <div className="brand-logo-sm brand-svg-badge" aria-hidden="true">
-            <svg viewBox="0 0 36 36" width="22" height="22">
-              <path
-                d="M11 28h14v2H11v-2zm2-2c.6-5.2 2.4-8.4 4.8-10.6-1.8.4-3.4 1.1-4.8 2.2-1.2.8-2.4.1-2.7-1-.3-1.1.4-2.4 1.6-3.4 2.2-1.8 4.4-3.5 6.4-6.7l1 1.7c2-.2 3.6 0 4.5.9l1.3-2.5c.6 1.4.7 2.8.2 3.9 2.3 3 3.2 8 1.5 14.5H13z"
-                fill="#e2e8f0"
-              />
-            </svg>
-          </div>
-          <div className="puzzles-title-block">
-            <span className="puzzles-eyebrow">OnyxCoach · {PUZZLES.length} Puzzles</span>
-            <h1 className="puzzles-headline">Puzzle Journey</h1>
-          </div>
-        </div>
+    <div className="journey-viewport">
+      {/* Minimal Chess.com Top Floating Pills (Transparent over live biome map) */}
+      <header className="journey-top-overlay">
+        <button
+          type="button"
+          className="journey-tier-chip"
+          onClick={() => setDrawerOpen(true)}
+          aria-label="Open puzzle realms drawer"
+        >
+          <span
+            className="journey-chip-dot"
+            style={{ background: activeBiome.stoneTop, boxShadow: `0 0 8px ${activeBiome.accent}` }}
+          />
+          <span className="journey-chip-title">{activeTierMeta.name}</span>
+          <span className="journey-chip-sep">·</span>
+          <span className="journey-chip-lvl">Lv {activeMeta.level}</span>
+        </button>
 
-        <div className="puzzles-stat-pills">
-          <button
-            type="button"
-            className="tier-pill-btn"
-            onClick={() => {
-              playChessSound('tap', soundEnabled);
-              setDrawerOpen(true);
-            }}
-            style={{ borderColor: frontierTierMeta.tileBorder }}
-            aria-label="Open rank stages drawer"
-          >
-            <span
-              className="tier-pill-dot"
-              style={{ backgroundColor: frontierTierMeta.accent }}
-            />
-            <span className="tier-pill-name">
-              {frontierTierMeta.name} Lv {frontierLevelMeta.level}
-            </span>
-            <ChevronRight size={14} />
-          </button>
-
-          <div className="pill-streak num-slashed" title="Journey Points & Clean Streak">
-            <Flame size={14} className="streak-flame" />
-            <span>{progress.totalPoints.toLocaleString('en-US')}</span>
-          </div>
+        <div className="journey-score-chip" title="Tactical puzzle rating">
+          <Crown size={14} color="#f5b841" />
+          <span>{progress.puzzleRating}</span>
         </div>
       </header>
 
-      {/* Temporary Toast When Tapping Locked Level or Landmark */}
-      {lockedNotice && (
-        <div className="adventure-toast" role="status" aria-live="polite">
-          <Lock size={14} />
-          <span>{lockedNotice}</span>
+      {/* Celebration or Locked feedback toast */}
+      {(unlockToast || lockedNotice) && (
+        <div
+          role="status"
+          className={`journey-toast ${unlockToast ? 'celebrate' : 'locked'}`}
+        >
+          {unlockToast ? <Sparkles size={16} color="#fde047" /> : <Lock size={15} color="#fca5a5" />}
+          <span>{unlockToast || lockedNotice}</span>
         </div>
       )}
 
-      {/* Daily Tactical Challenge Card */}
-      <section className="bento-card daily-puzzle-card">
-        <div className="daily-puzzle-head">
-          <div className="daily-badge-row">
-            <span className="daily-pill">
-              <Calendar size={13} />
-              <span>Daily Challenge</span>
-            </span>
-            <span className="daily-xp-pill mono">+35 Bonus Pts</span>
-          </div>
-          <p className="daily-copy">
-            Solve puzzles cleanly and fast to fill your golden level bar and climb from Wood Level 1 to Obsidian Level 20.
-          </p>
-        </div>
+      {/* Continuous Edge-to-Edge Biome Winding Map (Obsidian top -> Wood bottom) */}
+      <main className="journey-map-canvas" aria-label="Puzzle realms adventure trail">
+        {TIERS_TOP_DOWN.map((tier, renderIdx) => {
+          const tierIndex = TIER_ORDER.indexOf(tier.id);
+          const biome = BIOME_THEMES[tier.id];
+          const isTierUnlocked = progress.prestige > 0 || tierIndex <= currentUnlockedTierIdx;
+          const isUnveiling = unveilingTierIdx === tierIndex;
+          const stages = Array.from({ length: 20 }, (_, i) => 20 - i); // 20 down to 1
 
-        <div className="daily-action-row">
-          <button
-            type="button"
-            className="btn btn-green"
-            onClick={() => {
-              playChessSound('tap', soundEnabled);
-              onLaunchDaily();
-            }}
-            disabled={dailyLoading}
-          >
-            <Play size={15} fill="currentColor" />
-            <span>{dailyLoading ? 'Fetching Puzzle...' : 'Play Daily'}</span>
-          </button>
-          <div className="daily-meta-inline num-slashed">
-            <span>Flame: {progress.puzzleStreak}</span>
-            <span>·</span>
-            <span>{totalSolvedCount} Solved</span>
-          </div>
-        </div>
-
-        {dailyError && <p className="daily-error-text">{dailyError}</p>}
-      </section>
-
-      {/* Coach Floating Motivation Bubble */}
-      <section className="puzzle-coach-strip" aria-label="Coach note">
-        <CoachAvatar mood={totalSolvedCount > 0 ? 'excited' : 'calm'} size={44} />
-        <div className="puzzle-coach-bubble">
-          <strong className="puzzle-coach-title">
-            {frontierTierMeta.name} Level {frontierLevelMeta.level} ({progress.levelXp}/{frontierGoalXp} pts)
-          </strong>
-          <span className="puzzle-coach-sub">
-            {remainingPoints} more pts to reach Level {frontierLevelMeta.globalIndex >= 159 ? 'Prestige' : frontierLevelMeta.level === 20 ? 1 : frontierLevelMeta.level + 1}! Fast clean solves add speed & streak bonuses.
-          </span>
-        </div>
-      </section>
-
-      {/* Bottom-to-Top Climbing Adventure Map (Wood at bottom -> Obsidian at peak) */}
-      <div className="adventure-map-stack">
-        {TIERS_ASCENDING_TOP_DOWN.map((tierMeta) => {
-          const rawTierPuzzles = puzzlesByTier[tierMeta.id] || [];
-          const bottomUpPuzzles = [...rawTierPuzzles].reverse();
-          const tierStartIdx = getPuzzleGlobalIndex(tierMeta.id, 1);
-          const tierEndIdx = tierStartIdx + rawTierPuzzles.length - 1;
-          const solvedInTier =
-            progress.prestige > 0
-              ? rawTierPuzzles.length
-              : Math.max(0, Math.min(rawTierPuzzles.length, maxUnlockedIndex - tierStartIdx));
-          const anyUnlockedInTier =
-            progress.prestige > 0 || maxUnlockedIndex >= tierStartIdx;
-          const isFrontierTier = frontierTierMeta.id === tierMeta.id && maxUnlockedIndex <= tierEndIdx;
+          const sceneryBySlot = new Map<number, (typeof TIER_SCENERY_SLOTS)[number]>();
+          for (const slot of TIER_SCENERY_SLOTS) {
+            sceneryBySlot.set(slot.slotIndex, slot);
+          }
 
           return (
             <section
-              key={tierMeta.id}
+              key={tier.id}
               ref={(el) => {
-                tierRefs.current[tierMeta.id] = el;
+                tierRefs.current[tier.id] = el;
               }}
-              className={`tier-zone-card ${!anyUnlockedInTier ? 'tier-realm-locked' : ''} ${
-                isFrontierTier ? 'tier-realm-active' : ''
+              className={`biome-zone biome-${tier.id} ${!isTierUnlocked ? 'is-locked' : ''} ${
+                isUnveiling ? 'is-unveiling' : ''
               }`}
-              data-tier={tierMeta.id}
+              style={
+                {
+                  ['--biome-a' as string]: biome.tileA,
+                  ['--biome-b' as string]: biome.tileB,
+                  ['--biome-seam' as string]: biome.seamColor,
+                  ['--biome-accent' as string]: biome.accent
+                } as React.CSSProperties
+              }
+              aria-label={`${tier.name} Tier (${tier.eloRange})`}
             >
-              {/* Realm Banner */}
-              <div
-                className="tier-realm-banner"
-                style={{
-                  borderColor: anyUnlockedInTier ? tierMeta.tileBorder : 'rgba(255,255,255,0.1)',
-                  background: anyUnlockedInTier
-                    ? `linear-gradient(145deg, ${tierMeta.tileBg}, rgba(14, 15, 20, 0.94))`
-                    : 'rgba(12, 13, 18, 0.92)'
-                }}
-              >
-                <button
-                  type="button"
-                  className="realm-landmark-btn"
-                  onClick={() => {
-                    playChessSound('tap', soundEnabled);
-                    triggerHaptic('light', hapticsEnabled);
-                    showToastNotice(
-                      anyUnlockedInTier
-                        ? `${tierMeta.name} Realm (${tierMeta.eloRange}): ${solvedInTier}/20 levels completed!`
-                        : `${tierMeta.name} Realm (${tierMeta.eloRange}) unlocks as you earn points.`
-                    );
-                  }}
-                  aria-label={`${tierMeta.name} Realm Landmark`}
-                >
-                  <RealmLandmarkSvg tierId={tierMeta.id} accent={tierMeta.accent} />
-                </button>
+              {/* Crisp 45-degree diagonal diamond checkerboard ground texture */}
+              <svg className="biome-checkerboard-svg" aria-hidden="true">
+                <defs>
+                  <pattern id={`diag-${tier.id}`} width="84" height="84" patternUnits="userSpaceOnUse">
+                    <rect width="84" height="84" fill={biome.tileA} />
+                    <polygon points="42,0 84,42 42,84 0,42" fill={biome.tileB} />
+                  </pattern>
+                </defs>
+                <rect width="100%" height="100%" fill={`url(#diag-${tier.id})`} />
+              </svg>
 
-                <div className="tier-realm-copy">
-                  <div className="tier-name-line">
-                    <h2
-                      className="tier-zone-title"
-                      style={{ color: anyUnlockedInTier ? tierMeta.accent : '#a1a1aa' }}
-                    >
-                      {tierMeta.name}
-                    </h2>
-                    <span className="tier-elo-chip mono">{tierMeta.eloRange}</span>
-                    {!anyUnlockedInTier && (
-                      <span className="tier-lock-chip">
-                        <Lock size={11} />
-                        <span>Locked</span>
-                      </span>
-                    )}
-                  </div>
-                  <p className="tier-zone-sub">{tierMeta.subtitle}</p>
-                </div>
+              {/* Slanted border seam between adjacent realms */}
+              {renderIdx > 0 && <div className="biome-diagonal-divider" aria-hidden="true" />}
 
-                <div className="tier-zone-progress">
-                  <span className="tier-count-text num-slashed">
-                    {solvedInTier}/{rawTierPuzzles.length}
-                  </span>
-                  <div className="tier-bar-track">
-                    <div
-                      className="tier-bar-fill"
-                      style={{
-                        backgroundColor: tierMeta.accent,
-                        transform: `scaleX(${rawTierPuzzles.length ? solvedInTier / rawTierPuzzles.length : 0})`
-                      }}
-                    />
-                  </div>
-                </div>
+              {/* Embedded ground realm emblem sign at the top corner of the biome */}
+              <div className="biome-ground-sign">
+                <span className="biome-sign-name">{biome.title}</span>
+                <span className="biome-sign-elo">{tier.eloRange}</span>
               </div>
 
-              {/* Winding Diagonal Checkered Arena */}
-              <div
-                className="stepping-arena"
-                style={{
-                  borderColor: anyUnlockedInTier ? tierMeta.tileBorder : 'rgba(255,255,255,0.08)',
-                  background: anyUnlockedInTier
-                    ? `linear-gradient(180deg, ${tierMeta.tileBg} 0%, rgba(10,11,15,0.92) 100%)`
-                    : 'rgba(11, 12, 16, 0.94)'
-                }}
-              >
-                <div className="stepping-checker-bg" aria-hidden="true" />
-
-                {!anyUnlockedInTier && (
-                  <div className="realm-cloud-veil" aria-hidden="true">
-                    <div className="cloud-puff c1" />
-                    <div className="cloud-puff c2" />
-                    <div className="cloud-puff c3" />
+              {/* Fluffy multi-layered Chess.com clouds covering locked realms (or parting on unlock!) */}
+              {(!isTierUnlocked || isUnveiling) && (
+                <div
+                  className={`biome-clouds-overlay ${isUnveiling ? 'clouds-parting' : ''}`}
+                  aria-hidden="true"
+                >
+                  <div className="clouds-veil-mist" />
+                  <div className="cloud-rows-wrap">
+                    {[0, 1, 2, 3, 4].map((row) => (
+                      <div key={row} className="cloud-curtain-row">
+                        <div className="cloud-bank-left">
+                          <CloudClusterSvg side="left" />
+                        </div>
+                        <div className="cloud-bank-right">
+                          <CloudClusterSvg side="right" />
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                )}
+                </div>
+              )}
 
-                <div className="stepping-column">
-                  {bottomUpPuzzles.map((puzzle) => {
-                    const gIdx = getPuzzleGlobalIndex(puzzle.tier, puzzle.stage);
-                    const isLevelDone = progress.prestige > 0 || gIdx < maxUnlockedIndex;
-                    const unlocked = isPuzzleUnlocked(progress, puzzle.tier, puzzle.stage);
-                    const isCurrent = gIdx === maxUnlockedIndex && progress.prestige === 0;
-                    const levelGoal = getLevelGoalPoints(gIdx);
-                    const shiftX = WINDING_X[(puzzle.stage - 1) % WINDING_X.length];
+              {/* Serpentine 20-level diamond trail & large flanking Biome Landmarks */}
+              <div className="biome-trail-stack">
+                {stages.map((stage) => {
+                  const globalIdx = getPuzzleGlobalIndex(tier.id, stage);
+                  const unlocked = isPuzzleUnlocked(progress, tier.id, stage);
+                  const puzzleObj = tierStageMap.get(tier.id)?.get(stage);
+                  const done =
+                    globalIdx < maxUnlockedIdx ||
+                    (puzzleObj ? completedSet.has(puzzleObj.id) : false);
+                  const isCurrent =
+                    progress.prestige === 0 && globalIdx === maxUnlockedIdx;
 
-                    return (
+                  const offsetX = WINDING_X_PCT[(stage - 1) % WINDING_X_PCT.length];
+                  const propSlot = sceneryBySlot.get(stage);
+
+                  return (
+                    <div key={`${tier.id}-${stage}`} className="biome-stage-band">
+                      {/* Large bespoke Chess.com-style scenery prop flanking opposite the curve */}
+                      {propSlot && (
+                        <div
+                          className={`biome-prop-anchor prop-${propSlot.side}`}
+                          onClick={() => setDrawerOpen(true)}
+                          aria-hidden="true"
+                        >
+                          <BiomeLandmarkArt tier={tier.id} variant={propSlot.variant} />
+                        </div>
+                      )}
+
+                      {/* 3D-Beveled Tactile Diamond Paver */}
                       <div
-                        key={puzzle.id}
-                        className={`stone-row ${isCurrent ? 'is-current-row' : ''} ${
-                          !unlocked ? 'is-locked-row' : ''
-                        }`}
-                        style={{ transform: `translate3d(${shiftX}px, 0, 0)` }}
+                        className="biome-diamond-lane"
+                        style={{
+                          transform: `translate3d(${offsetX * 1.45}px, 0, 0)`
+                        }}
                       >
+                        {isCurrent && (
+                          <div className="frontier-coach-pin" aria-hidden="true">
+                            <CoachAvatar size={36} mood="calm" />
+                            <span className="frontier-pin-tip" />
+                          </div>
+                        )}
+
                         <button
-                          ref={isCurrent ? activeStoneRef : undefined}
+                          ref={isCurrent ? currentNodeRef : undefined}
                           type="button"
-                          className={`diamond-stone ${isLevelDone ? 'solved' : ''} ${
-                            isCurrent ? 'current' : ''
-                          } ${!unlocked ? 'locked' : ''}`}
-                          style={{
-                            borderColor: isCurrent
-                              ? '#facc15'
-                              : isLevelDone
-                                ? '#22c55e'
-                                : unlocked
-                                  ? tierMeta.accent
-                                  : 'rgba(255,255,255,0.14)',
-                            background: isLevelDone
-                              ? 'linear-gradient(145deg, #22c55e, #15803d)'
-                              : isCurrent
-                                ? `linear-gradient(145deg, ${tierMeta.accent}, #1e2028)`
-                                : unlocked
-                                  ? 'linear-gradient(145deg, #272932, #15171e)'
-                                  : 'linear-gradient(145deg, #16181f, #0d0e13)'
-                          }}
-                          onClick={() => handleStoneClick(puzzle, unlocked)}
-                          aria-label={`${tierMeta.name} Level ${puzzle.stage}: ${
-                            isLevelDone ? 'Completed' : unlocked ? 'Active Level' : 'Locked'
+                          onClick={() => handleOpenStage(tier.id, stage, unlocked)}
+                          className={`biome-diamond-btn ${
+                            done ? 'is-done' : isCurrent ? 'is-current' : unlocked ? 'is-open' : 'is-locked'
                           }`}
-                          data-stage-index={gIdx}
+                          aria-label={`${biome.title} Level ${stage} — ${
+                            done ? 'Completed' : unlocked ? 'Play' : 'Locked'
+                          }`}
                         >
-                          {isCurrent && <span className="diamond-pulse-ring" aria-hidden="true" />}
-
-                          <span className="diamond-upright-content">
-                            {isLevelDone ? (
-                              <Check size={20} strokeWidth={3.2} color="#ffffff" />
-                            ) : !unlocked ? (
-                              <Lock size={15} color="#71717a" />
+                          {/* Drop shadow */}
+                          <span className="diamond-shadow" aria-hidden="true" />
+                          {/* Lower 3D extruded bevel rim */}
+                          <span
+                            className="diamond-extrude"
+                            style={{
+                              background: !unlocked
+                                ? biome.stoneLockedRim
+                                : done
+                                ? biome.stoneDoneRim
+                                : biome.stoneRim
+                            }}
+                            aria-hidden="true"
+                          />
+                          {/* Top diamond paver face */}
+                          <span
+                            className="diamond-topface"
+                            style={{
+                              background: !unlocked
+                                ? biome.stoneLockedTop
+                                : done
+                                ? biome.stoneDoneTop
+                                : `linear-gradient(145deg, ${biome.stoneTopHi}, ${biome.stoneTop})`,
+                              borderColor: unlocked ? biome.stoneBorder : 'rgba(255,255,255,0.2)'
+                            }}
+                            aria-hidden="true"
+                          />
+                          {/* Centered Checkmark (done) or Bold Numeral */}
+                          <span
+                            className="diamond-face-content"
+                            style={{
+                              color: !unlocked
+                                ? 'rgba(255,255,255,0.45)'
+                                : done
+                                ? biome.doneCheckColor
+                                : biome.textColor
+                            }}
+                          >
+                            {done ? (
+                              <Check size={24} strokeWidth={3.6} />
                             ) : (
-                              <span className="stone-stage-num num-slashed">
-                                {puzzle.stage}
-                              </span>
+                              <span className="diamond-stage-digit">{stage}</span>
                             )}
-                          </span>
-
-                          {isCurrent && (
-                            <span className="stone-active-marker" aria-hidden="true">
-                              <Sparkles size={11} />
-                              <span>NOW</span>
-                            </span>
-                          )}
-                        </button>
-
-                        <button
-                          type="button"
-                          className={`stone-label-pill ${isCurrent ? 'active' : ''}`}
-                          onClick={() => handleStoneClick(puzzle, unlocked)}
-                        >
-                          <span className="stone-title">
-                            Level {puzzle.stage} · {puzzle.title}
-                          </span>
-                          <span className="stone-meta num-slashed">
-                            {isCurrent
-                              ? `${progress.levelXp}/${levelGoal} pts to Lv ${puzzle.stage + 1}`
-                              : isLevelDone
-                                ? `Completed · ${levelGoal} pts`
-                                : `Needs ${levelGoal} pts · ${puzzle.elo} Elo`}
                           </span>
                         </button>
                       </div>
-                    );
-                  })}
-                </div>
+                    </div>
+                  );
+                })}
               </div>
             </section>
           );
         })}
-      </div>
+      </main>
 
-      {/* Sticky Jump Back to Current Level Arrow */}
-      {!activeStoneVisible && (
+      {/* Chess.com-style quick jump back to active level arrow */}
+      {jumpDir && (
         <button
           type="button"
-          className="jump-current-fab"
-          onClick={scrollToActiveStone}
-          aria-label="Scroll back to active level"
+          className="journey-jump-fab"
+          onClick={scrollToCurrent}
+          aria-label={jumpDir === 'down' ? 'Jump down to active level' : 'Jump up to active level'}
         >
-          {activeAboveView ? <ArrowUp size={18} /> : <ArrowDown size={18} />}
-          <span>Level {frontierLevelMeta.level}</span>
+          {jumpDir === 'down' ? <ArrowDown size={22} strokeWidth={2.8} /> : <ArrowUp size={22} strokeWidth={2.8} />}
         </button>
       )}
 
-      {/* Sticky Bottom Golden Journey Progress & Solve Bar */}
-      <div className="puzzle-sticky-cta">
-        <div className="puzzle-cta-meta">
-          <span className="puzzle-cta-tier" style={{ color: '#facc15' }}>
-            <Crown size={14} />
-            <span>
-              {frontierTierMeta.name} Lv {frontierLevelMeta.level} ({levelsClearedInTier}/20)
+      {/* Dark scrim masking scrolled stones beneath bottom docks */}
+      <div className="journey-bottom-scrim" aria-hidden="true" />
+
+      {/* Chess.com Bottom Bar floating cleanly above Floating BottomNav */}
+      <div className="journey-bottom-dock">
+        <div className="journey-xp-strip">
+          <div className="journey-xp-left">
+            <strong className="journey-total-pts">{progress.totalPoints.toLocaleString()}</strong>
+            <span className="journey-streak-pill" title="Clean solve streak">
+              <Flame size={15} color="#fb923c" fill="#fb923c" />
+              <span>{progress.puzzleStreak}</span>
             </span>
-          </span>
-          <div className="puzzle-cta-bar-row">
-            <div className="puzzle-cta-bar-track">
-              <div
-                className="puzzle-cta-bar-fill journey-gold-fill"
-                style={{
-                  transform: `scaleX(${Math.max(0.06, frontierPct / 100)})`
-                }}
-              />
-            </div>
-            <span className="puzzle-cta-counts num-slashed">
-              {progress.levelXp}/{frontierGoalXp}
-            </span>
+          </div>
+
+          <div className="hub-bar-shell" aria-label={`Level progress ${progress.levelXp} of ${levelGoal}`}>
+            <div
+              className="hub-bar-fill"
+              style={{ width: `${Math.round(levelProgressRatio * 100)}%` }}
+            />
+          </div>
+
+          <div className="hub-target-shield" style={{ borderColor: activeBiome.stoneBorder }}>
+            <span className="hub-target-num">{activeMeta.level}</span>
           </div>
         </div>
 
-        <button
-          type="button"
-          className="btn btn-green puzzle-solve-cta"
-          onClick={() => {
-            playChessSound('tap', soundEnabled);
-            triggerHaptic('light', hapticsEnabled);
-            const nextQueued = pickNextPuzzleForLevel(
-              PUZZLES,
-              progress,
-              frontierLevelMeta.tier,
-              frontierLevelMeta.level,
-              new Set()
-            );
-            onStartPuzzle(nextQueued);
-          }}
-        >
-          <Play size={15} fill="currentColor" />
-          <span>Solve Puzzles</span>
-        </button>
+        <div className="journey-cta-row">
+          <button
+            type="button"
+            className="journey-drawer-btn"
+            onClick={() => setDrawerOpen(true)}
+            aria-label="Open Realms list"
+          >
+            <Layers size={20} />
+          </button>
+
+          <button
+            type="button"
+            className="emerald-3d-btn journey-solve-btn"
+            onClick={handleSolveCurrent}
+          >
+            <Play size={18} fill="currentColor" />
+            <span>Solve Puzzles</span>
+          </button>
+        </div>
       </div>
 
-      {/* Rank Realms Quick-Jump Drawer */}
+      {/* Tier Drawer Modal */}
       {drawerOpen && (
         <div
-          className="drawer-backdrop"
+          className="drawer-backdrop group-fade"
+          onClick={() => setDrawerOpen(false)}
           role="dialog"
           aria-modal="true"
-          aria-label="All Training Realms"
-          onClick={() => setDrawerOpen(false)}
+          aria-label="Select Puzzle Realm"
         >
-          <div className="bento-card tier-drawer" onClick={(e) => e.stopPropagation()}>
+          <div className="tier-drawer bento-card" onClick={(e) => e.stopPropagation()}>
             <div className="drawer-head">
               <div>
-                <h2 className="drawer-title">8 Training Realms</h2>
-                <p className="drawer-sub">
-                  20 stages per rank · Unlock step-by-step from Wood to Obsidian.
-                </p>
+                <h2 className="drawer-title">Puzzle Realms</h2>
+                <p className="drawer-sub">160 progressive levels from Wood to Obsidian</p>
               </div>
               <button
                 type="button"
                 className="icon-btn"
                 onClick={() => setDrawerOpen(false)}
-                aria-label="Close realms drawer"
+                aria-label="Close"
               >
                 <X size={18} />
               </button>
             </div>
 
             <div className="drawer-tier-list">
-              {PUZZLE_TIERS.map((meta) => {
-                const list = puzzlesByTier[meta.id] || [];
-                const tStart = getPuzzleGlobalIndex(meta.id, 1);
-                const done =
-                  progress.prestige > 0
-                    ? list.length
-                    : Math.max(0, Math.min(list.length, maxUnlockedIndex - tStart));
-                const unlocked = progress.prestige > 0 || maxUnlockedIndex >= tStart;
-                const isFrontier = meta.id === frontierTierMeta.id;
+              {PUZZLE_TIERS.map((tier) => {
+                const tIdx = TIER_ORDER.indexOf(tier.id);
+                const unlocked = progress.prestige > 0 || tIdx <= currentUnlockedTierIdx;
+                const biome = BIOME_THEMES[tier.id];
+                let doneCount = 0;
+                for (let s = 1; s <= 20; s++) {
+                  const g = getPuzzleGlobalIndex(tier.id, s);
+                  const pz = tierStageMap.get(tier.id)?.get(s);
+                  if (g < maxUnlockedIdx || (pz && completedSet.has(pz.id))) doneCount++;
+                }
+
                 return (
                   <button
-                    key={meta.id}
+                    key={tier.id}
                     type="button"
-                    className={`drawer-tier-row ${isFrontier ? 'selected' : ''} ${
+                    className={`drawer-tier-row ${tier.id === activeTierMeta.id ? 'selected' : ''} ${
                       !unlocked ? 'locked' : ''
                     }`}
-                    onClick={() => scrollToTier(meta.id)}
+                    onClick={() => {
+                      onSelectTier(tier.id);
+                      setDrawerOpen(false);
+                      window.setTimeout(() => {
+                        tierRefs.current[tier.id]?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+                      }, 40);
+                    }}
                   >
                     <div className="drawer-tier-left">
                       <span
                         className="drawer-swatch"
                         style={{
-                          backgroundColor: unlocked ? meta.tileBg : 'rgba(255,255,255,0.04)',
-                          borderColor: unlocked ? meta.tileBorder : 'rgba(255,255,255,0.12)',
-                          color: unlocked ? meta.accent : '#71717a'
+                          background: `linear-gradient(145deg, ${biome.tileA}, ${biome.tileB})`,
+                          borderColor: biome.stoneBorder
                         }}
                       >
                         {unlocked ? (
-                          <RealmLandmarkSvg tierId={meta.id} accent={meta.accent} />
+                          <span style={{ color: '#fff', fontWeight: 900, fontSize: '0.78rem' }}>
+                            {doneCount}
+                          </span>
                         ) : (
-                          <Lock size={16} />
+                          <Lock size={14} color="rgba(255,255,255,0.75)" />
                         )}
                       </span>
                       <div className="drawer-tier-copy">
                         <div className="drawer-tier-name-row">
-                          <strong>{meta.name}</strong>
-                          <span className="mono drawer-elo">{meta.eloRange}</span>
+                          <strong>{tier.name}</strong>
+                          <span className="drawer-elo">{tier.eloRange}</span>
                         </div>
-                        <span className="drawer-focus">{meta.subtitle}</span>
+                        <span className="drawer-focus">{tier.subtitle}</span>
                       </div>
                     </div>
-
-                    <span className="drawer-done num-slashed">
-                      {done}/{list.length}
+                    <span className="drawer-done" style={{ color: unlocked ? biome.accent : '#64748b' }}>
+                      {doneCount}/20
                     </span>
                   </button>
                 );

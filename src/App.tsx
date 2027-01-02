@@ -15,8 +15,11 @@ import {
 import { apiUrl } from './engine/apiConfig';
 import {
   buildDailyTrainingPuzzle,
+  buildOfflineDailyPuzzle,
   getLevelMetaFromGlobalIndex,
+  isDailyCompletedToday,
   loadPuzzleProgress,
+  markDailyCompletedToday,
   pickNextPuzzleForLevel,
   resetPuzzleProgress,
   resolveMaxUnlockedIndex,
@@ -50,10 +53,13 @@ export function App() {
   const [activePuzzle, setActivePuzzle] = useState<TrainingPuzzle | null>(null);
   const [dailyLoading, setDailyLoading] = useState(false);
   const [dailyError, setDailyError] = useState<string | null>(null);
+  const [dailyDoneToday, setDailyDoneToday] = useState(() => isDailyCompletedToday());
 
   const engineRef = useRef<StockfishAnalyzer | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const puzzleEngineRef = useRef<StockfishAnalyzer | null>(null);
+  const dailyOffsetRef = useRef(0);
+  const dailyReturnToReviewRef = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -162,26 +168,41 @@ export function App() {
     savePuzzleProgress(next);
   };
 
-  const handleLaunchDaily = async () => {
+  const handleLaunchDaily = async (mode: 'today' | 'shuffle' = 'today') => {
     if (dailyLoading) return;
     setDailyLoading(true);
     setDailyError(null);
+    dailyReturnToReviewRef.current = true;
     try {
-      const res = await fetch(apiUrl('/api/chesscom/daily-puzzle'));
-      if (!res.ok) {
-        throw new Error('Could not reach Daily Challenge right now.');
+      const endpoint =
+        mode === 'shuffle'
+          ? 'https://api.chess.com/pub/puzzle/random'
+          : apiUrl('/api/chesscom/daily-puzzle');
+      const res = await fetch(endpoint);
+      if (res.ok) {
+        const data = await res.json();
+        const built = buildDailyTrainingPuzzle(data);
+        if (built) {
+          setActiveTab('puzzles');
+          setActivePuzzle(built);
+          return;
+        }
       }
-      const data = await res.json();
-      const built = buildDailyTrainingPuzzle(data);
-      if (!built) {
-        throw new Error('Daily Challenge position could not be loaded.');
-      }
-      setActivePuzzle(built);
-    } catch (err) {
-      setDailyError((err as Error)?.message || 'Could not load Daily Challenge.');
+    } catch {
+      // Offline or unreachable: seamlessly serve date-seeded / shuffled verified puzzle
     } finally {
       setDailyLoading(false);
     }
+
+    if (mode === 'shuffle') {
+      dailyOffsetRef.current += 1;
+    }
+    const offlineDaily = buildOfflineDailyPuzzle(
+      PUZZLES,
+      mode === 'shuffle' ? dailyOffsetRef.current : 0
+    );
+    setActiveTab('puzzles');
+    setActivePuzzle(offlineDaily);
   };
 
   const latestProgressRef = useRef(puzzleProgress);
@@ -229,6 +250,10 @@ export function App() {
               progress={progress}
               onCancelAnalysis={handleCancelAnalysis}
               onStartGameReview={handleStartGameReview}
+              dailyLoading={dailyLoading}
+              dailyError={dailyError}
+              dailyCompletedToday={dailyDoneToday}
+              onLaunchDaily={handleLaunchDaily}
             />
           )}
 
@@ -290,8 +315,16 @@ export function App() {
           onProgressUpdated={(next) => {
             latestProgressRef.current = next;
             setPuzzleProgress(next);
+            if (activePuzzle.stage === 0) {
+              markDailyCompletedToday();
+              setDailyDoneToday(true);
+            }
           }}
           onNextPuzzle={() => {
+            if (activePuzzle.stage === 0 && dailyReturnToReviewRef.current) {
+              void handleLaunchDaily('shuffle');
+              return;
+            }
             const curState = latestProgressRef.current;
             sessionPlayedRef.current.add(activePuzzle.id);
             const idx = resolveMaxUnlockedIndex(curState);
@@ -305,8 +338,16 @@ export function App() {
             );
             setActivePuzzle(nextP);
           }}
-          onBackToPath={() => setActivePuzzle(null)}
+          onBackToPath={() => {
+            const goReview = dailyReturnToReviewRef.current;
+            dailyReturnToReviewRef.current = false;
+            setActivePuzzle(null);
+            if (goReview) {
+              setActiveTab('review');
+            }
+          }}
           onOpenSettings={() => {
+            dailyReturnToReviewRef.current = false;
             setActivePuzzle(null);
             setActiveTab('settings');
           }}
@@ -314,16 +355,14 @@ export function App() {
       ) : (
         <PuzzlesHubScreen
           progress={puzzleProgress}
-          dailyLoading={dailyLoading}
-          dailyError={dailyError}
           soundEnabled={appSettings.soundEnabled}
           hapticsEnabled={appSettings.hapticsEnabled}
           onSelectTier={handleSelectTier}
           onStartPuzzle={(p) => {
+            dailyReturnToReviewRef.current = false;
             sessionPlayedRef.current.add(p.id);
             setActivePuzzle(p);
           }}
-          onLaunchDaily={handleLaunchDaily}
         />
       )}
 
@@ -332,6 +371,7 @@ export function App() {
           activeTab={activeTab}
           hasActiveReview={Boolean(calibratedSummary)}
           onSelectTab={(tab) => {
+            dailyReturnToReviewRef.current = false;
             setActiveTab(tab);
             if (tab === 'puzzles') setActivePuzzle(null);
           }}

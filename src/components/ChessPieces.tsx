@@ -15,202 +15,202 @@ export function ChessPieceSvg({
   const isWhite = color === 'w';
 
   if (pieceStyle === 'flat') {
-    const fill = isWhite ? '#f8f6ef' : '#262930';
-    const stroke = isWhite ? '#1b1d22' : '#0f1014';
-    const detail = isWhite ? '#202228' : '#e6e8ec';
+    const fill = isWhite ? '#f8f6ef' : '#2c2b29';
+    const stroke = isWhite ? '#23201d' : '#141312';
+    const detail = isWhite ? '#23201d' : '#b8b4ae';
     return <FlatPieceGlyph type={type} fill={fill} stroke={stroke} detail={detail} />;
   }
 
-  // Chess.com-inspired Neo 2.5D sculpted vector shaders
+  // Exact Chess.com Neo 2.5D grounded Staunton shader palette (no floating oval shadows)
   const gBody = `${uid}-b`;
-  const gBevel = `${uid}-v`;
-  const gBase = `${uid}-s`;
-  const gShadow = `${uid}-d`;
-  const outerStroke = isWhite ? '#231f1a' : '#0d0f14';
-  const detailStroke = isWhite ? '#3b3328' : '#cbd5e1';
-  const detailFill = isWhite ? '#584c3d' : '#d8dee9';
-  const rimHighlight = isWhite ? 'rgba(255,255,255,0.82)' : 'rgba(226,232,240,0.34)';
+  const gShade = `${uid}-s`;
+  const gPlinth = `${uid}-p`;
+  const outline = isWhite ? '#2f2c29' : '#191716';
+  const bevelRim = isWhite ? '#c6bfb2' : '#272523';
+  const interior = isWhite ? '#383430' : '#221f1e';
+  const topSheen = isWhite ? 'rgba(255, 255, 255, 0.85)' : 'rgba(255, 255, 255, 0.16)';
 
   return (
     <svg viewBox="0 0 45 45" className="piece-svg piece-svg-neo" aria-hidden="true">
       <defs>
-        <linearGradient id={gBody} x1="18%" y1="6%" x2="86%" y2="94%">
+        <linearGradient id={gBody} x1="12%" y1="8%" x2="88%" y2="92%">
           {isWhite ? (
             <>
-              <stop offset="0%" stopColor="#fffef9" />
-              <stop offset="46%" stopColor="#f2ebd9" />
-              <stop offset="100%" stopColor="#cbbca0" />
+              <stop offset="0%" stopColor="#ffffff" />
+              <stop offset="56%" stopColor="#f3f0e8" />
+              <stop offset="100%" stopColor="#dad4c7" />
             </>
           ) : (
             <>
-              <stop offset="0%" stopColor="#666d7c" />
-              <stop offset="42%" stopColor="#353a46" />
-              <stop offset="100%" stopColor="#161920" />
+              <stop offset="0%" stopColor="#65625f" />
+              <stop offset="48%" stopColor="#484543" />
+              <stop offset="100%" stopColor="#2e2b29" />
             </>
           )}
         </linearGradient>
 
-        <linearGradient id={gBevel} x1="0%" y1="0%" x2="0%" y2="100%">
+        <linearGradient id={gShade} x1="0%" y1="0%" x2="100%" y2="0%">
           {isWhite ? (
             <>
-              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.92" />
-              <stop offset="100%" stopColor="#b5a385" stopOpacity="0.4" />
+              <stop offset="0%" stopColor="#ffffff" stopOpacity="0" />
+              <stop offset="68%" stopColor="#cfc7b9" stopOpacity="0.25" />
+              <stop offset="100%" stopColor="#aca394" stopOpacity="0.58" />
             </>
           ) : (
             <>
-              <stop offset="0%" stopColor="#94a3b8" stopOpacity="0.48" />
-              <stop offset="100%" stopColor="#090b10" stopOpacity="0.65" />
+              <stop offset="0%" stopColor="#7d7975" stopOpacity="0.3" />
+              <stop offset="60%" stopColor="#2a2826" stopOpacity="0.1" />
+              <stop offset="100%" stopColor="#141211" stopOpacity="0.55" />
             </>
           )}
         </linearGradient>
 
-        <linearGradient id={gBase} x1="0%" y1="0%" x2="100%" y2="0%">
+        <linearGradient id={gPlinth} x1="0%" y1="0%" x2="0%" y2="100%">
           {isWhite ? (
             <>
-              <stop offset="0%" stopColor="#d8ccb4" />
-              <stop offset="35%" stopColor="#fdf9ee" />
-              <stop offset="100%" stopColor="#aa987a" />
+              <stop offset="0%" stopColor="#f7f4ed" />
+              <stop offset="62%" stopColor="#dfd9cc" />
+              <stop offset="100%" stopColor="#b8b0a2" />
             </>
           ) : (
             <>
-              <stop offset="0%" stopColor="#262b35" />
-              <stop offset="35%" stopColor="#525a6a" />
-              <stop offset="100%" stopColor="#12141a" />
+              <stop offset="0%" stopColor="#585452" />
+              <stop offset="60%" stopColor="#3c3937" />
+              <stop offset="100%" stopColor="#23211f" />
             </>
           )}
         </linearGradient>
-
-        <radialGradient id={gShadow} cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#000000" stopOpacity="0.46" />
-          <stop offset="72%" stopColor="#000000" stopOpacity="0.2" />
-          <stop offset="100%" stopColor="#000000" stopOpacity="0" />
-        </radialGradient>
       </defs>
 
-      {/* Soft grounded oval contact shadow (2.5D depth) */}
-      <ellipse cx="22.5" cy="39.8" rx="14.5" ry="3.2" fill={`url(#${gShadow})`} />
-
       {type === 'p' && (
-        <g stroke={outerStroke} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-          {/* Pedestal Ring */}
-          <path d="M12.2 35.8c0-2.1 2-3.4 4.1-3.8h12.4c2.1.4 4.1 1.7 4.1 3.8l.7 2.4H11.5l.7-2.4z" fill={`url(#${gBase})`} />
-          {/* Sculpted Stem */}
-          <path d="M16.4 32c1-4.8 2.4-8.4 2.1-12h8c-.3 3.6 1.1 7.2 2.1 12H16.4z" fill={`url(#${gBody})`} />
-          {/* Collar */}
-          <rect x="15.8" y="18.1" width="13.4" height="2.6" rx="1.3" fill={`url(#${gBase})`} />
-          {/* Crown Orb */}
-          <circle cx="22.5" cy="12.6" r="5.3" fill={`url(#${gBody})`} />
-          {/* 2.5D Rim Specular */}
-          <path d="M19.3 10.6a3.4 3.4 0 0 1 4-2.1" fill="none" stroke={rimHighlight} strokeWidth="1.3" />
-          <path d="M18.8 29.8c.5-3.2 1.2-5.6 1.2-8.2" fill="none" stroke={rimHighlight} strokeWidth="1.1" />
+        <g stroke={outline} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          {/* Grounded double-stepped 2.5D pedestal */}
+          <path
+            d="M11.8 36.2c0-2.5 2.4-4 5.1-4.3h11.2c2.7.3 5.1 1.8 5.1 4.3l1.1 3.3H10.7l1.1-3.3z"
+            fill={`url(#${gPlinth})`}
+          />
+          <path d="M10.9 37.8h23.2" stroke={bevelRim} strokeWidth="1.5" fill="none" />
+          {/* Full curved Neo stem */}
+          <path
+            d="M16.2 31.9c1.2-4.6 2.3-8.1 2-11.5h8.6c-.3 3.4.8 6.9 2 11.5H16.2z"
+            fill={`url(#${gBody})`}
+          />
+          {/* Rounded Collar */}
+          <rect x="15.3" y="18.1" width="14.4" height="2.7" rx="1.35" fill={`url(#${gPlinth})`} />
+          {/* Chunky Staunton Orb */}
+          <circle cx="22.5" cy="12.6" r="5.6" fill={`url(#${gBody})`} />
+          {/* Subtle 2.5D Shading + Rim */}
+          <path d="M19.2 10.1a3.6 3.6 0 0 1 4.3-1.8" fill="none" stroke={topSheen} strokeWidth="1.25" />
+          <path d="M24.6 18.4c1.2 4.2 2.2 8.2 2.6 12.6" fill="none" stroke={`url(#${gShade})`} strokeWidth="2.4" />
         </g>
       )}
 
       {type === 'r' && (
-        <g stroke={outerStroke} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-          {/* Plinth */}
-          <path d="M9.8 36.2h25.4l.8 2.4H9l.8-2.4z" fill={`url(#${gBase})`} />
-          <path d="M12 33.4h21v2.8H12z" fill={`url(#${gBody})`} />
-          {/* Tapered Tower */}
-          <path d="M14.2 17.5h16.6l1.7 15.9H12.5l1.7-15.9z" fill={`url(#${gBody})`} />
-          {/* Battlements */}
-          <path d="M11.6 14.5h21.8l-2.2 3H13.8l-2.2-3z" fill={`url(#${gBase})`} />
+        <g stroke={outline} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          {/* Broad Heavy Castle Base */}
+          <path d="M9.6 36.2h25.8l1.2 3.3H8.4l1.2-3.3z" fill={`url(#${gPlinth})`} />
+          <path d="M8.8 37.9h27.4" stroke={bevelRim} strokeWidth="1.4" fill="none" />
+          <path d="M11.6 32.8h21.8l1 3.4H10.6l1-3.4z" fill={`url(#${gBody})`} />
+          {/* Solid Tower Shaft */}
+          <path d="M13.8 17.3h17.4l1.8 15.5H12l1.8-15.5z" fill={`url(#${gBody})`} />
+          {/* Battlements & Crown */}
+          <path d="M11.2 14.2h22.6l-2.3 3.1H13.5l-2.3-3.1z" fill={`url(#${gPlinth})`} />
           <path
-            d="M11.2 9h4.6v2.7h3.8V9h5.8v2.7h3.8V9h4.6v5.5H11.2V9z"
+            d="M11 8.5h4.8v2.8h3.7V8.5h6v2.8h3.7V8.5H34v5.7H11V8.5z"
             fill={`url(#${gBody})`}
           />
-          {/* Carved Masonry Lines & Specular */}
-          <path d="M14.5 17.5h16" stroke={detailStroke} strokeWidth="1.1" fill="none" opacity="0.6" />
-          <path d="M14.2 33.4h16.6" stroke={detailStroke} strokeWidth="1.1" fill="none" opacity="0.6" />
-          <path d="M15.4 19.6l-1.2 11.4" fill="none" stroke={rimHighlight} strokeWidth="1.2" />
+          <path d="M13.8 17.3h17.4M12.2 32.8h20.6" stroke={interior} strokeWidth="1.2" opacity="0.55" />
+          <path d="M15.1 19.3l-1.1 11.4" fill="none" stroke={topSheen} strokeWidth="1.3" />
         </g>
       )}
 
       {type === 'n' && (
-        <g stroke={outerStroke} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-          {/* Plinth */}
-          <path d="M10.4 36h24.2l.8 2.6H9.6l.8-2.6z" fill={`url(#${gBase})`} />
-          {/* Sculpted Horse Neck & Mane */}
+        <g stroke={outline} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          {/* Wide Heavy Rounded Base */}
+          <path d="M9.8 35.8h25.4l1.1 3.7H8.7l1.1-3.7z" fill={`url(#${gPlinth})`} />
+          <path d="M9.1 37.9h26.8" stroke={bevelRim} strokeWidth="1.4" fill="none" />
+          {/* Bold Chess.com Stallion Silhouette */}
           <path
-            d="M14.5 36c.6-7.6 3.5-11.2 6.8-14.4-2.2.7-4.5 1.8-6.4 3.4-1.6 1.2-3.4.3-3.9-1.2-.5-1.5.5-3.4 2.2-5 3.1-2.9 6.6-5.2 9.4-9.8l1.2 2.4c3-.3 5.2-.1 6.4 1 .2-1.4.8-2.7 1.9-3.6.7 2 .8 3.9.2 5.4 3.4 4.2 4.8 11.4 2.3 21.8H14.5z"
+            d="M13.6 35.8c.7-7.8 3.6-11.2 7.2-14.4-2.1.6-4.7 1.9-6.6 3.5-1.7 1.4-3.7.7-4.4-.9-.7-1.6.3-3.7 2.2-5.4 3.4-3 6.8-5.4 9.7-10.3l1.3 2.5c2.9-.4 5.3-.1 6.7 1.1.3-1.4.9-2.8 2.1-3.7.9 2.1.9 4 .2 5.6 3.6 4.4 5 11.5 2.4 22H13.6z"
             fill={`url(#${gBody})`}
           />
-          {/* Mane Ridge Highlight */}
+          {/* Sculpted Mane Bevel & Cheek */}
           <path
-            d="M27.6 14.2c2.8 4.4 3.6 10.6 2.1 19"
+            d="M27.8 13.7c3 4.8 3.9 11 2.2 20"
             fill="none"
-            stroke={isWhite ? '#c3b397' : rimHighlight}
-            strokeWidth="1.35"
+            stroke={isWhite ? '#b9b1a3' : '#23201e'}
+            strokeWidth="1.8"
           />
-          {/* Ear & Eye Details */}
-          <circle cx="19.6" cy="15.8" r="1.15" fill={detailFill} stroke="none" />
-          <path d="M14.4 22.8c.5-.6 1-.9 1.6-1" stroke={detailStroke} strokeWidth="1.2" fill="none" />
-          {/* Muzzle Highlight */}
-          <path d="M13.8 19.8c2.7-2.4 5.8-4.8 8.3-8.4" fill="none" stroke={rimHighlight} strokeWidth="1.2" />
+          <path d="M12.5 19.8c2.9-2.5 6.1-5 8.7-8.7" fill="none" stroke={topSheen} strokeWidth="1.35" />
+          <circle cx="19.1" cy="15.8" r="1.25" fill={interior} stroke="none" />
+          <path d="M13.2 22.8c.6-.7 1.2-1 1.9-1.1" stroke={interior} strokeWidth="1.3" fill="none" />
         </g>
       )}
 
       {type === 'b' && (
-        <g stroke={outerStroke} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-          {/* Curved 2.5D Ribbons Base */}
+        <g stroke={outline} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          {/* Flowing Curved 2.5D Ribbons Base */}
           <path
-            d="M9.6 35.8c3.8-1.5 7.9-1.6 12.9-1.6s9.1.1 12.9 1.6l.6 2.6H9l.6-2.6z"
-            fill={`url(#${gBase})`}
+            d="M9.4 36.1c3.8-1.6 8-1.7 13.1-1.7s9.3.1 13.1 1.7l.9 3.4h-28l.9-3.4z"
+            fill={`url(#${gPlinth})`}
           />
-          {/* Mitre Dome */}
+          <path d="M8.9 37.9h27.2" stroke={bevelRim} strokeWidth="1.3" fill="none" />
+          {/* Rounded Collar */}
+          <rect x="14.2" y="30.8" width="16.6" height="3.2" rx="1.6" fill={`url(#${gPlinth})`} />
+          {/* Full Mitre Dome */}
           <path
-            d="M15.8 31.8c-1.8-6.4 1.2-14.6 6.7-19.1 5.5 4.5 8.5 12.7 6.7 19.1H15.8z"
+            d="M15.4 31c-2.1-6.5 1-14.9 7.1-19.5 6.1 4.6 9.2 13 7.1 19.5H15.4z"
             fill={`url(#${gBody})`}
           />
-          {/* Collar */}
-          <rect x="14.5" y="31" width="16" height="3" rx="1.5" fill={`url(#${gBase})`} />
-          {/* Top Orb */}
-          <circle cx="22.5" cy="9.2" r="2.7" fill={`url(#${gBody})`} />
-          {/* Diagonal Mitre Cleft + Cross Inlay */}
-          <path d="M21 15.6l5.4 5.4" stroke={outerStroke} strokeWidth="1.6" />
-          <path d="M18.8 26.2h7.4M22.5 23v6.2" stroke={detailStroke} strokeWidth="1.4" />
-          {/* Dome Highlight */}
-          <path d="M18.4 27.6c-.4-4.2 1-8.8 3.2-11.8" fill="none" stroke={rimHighlight} strokeWidth="1.2" />
+          {/* Top Finial */}
+          <circle cx="22.5" cy="8.5" r="2.8" fill={`url(#${gBody})`} />
+          {/* Miter Slit & Bold Center Cross */}
+          <path d="M21 15.2l5.6 5.6" stroke={outline} strokeWidth="1.75" />
+          <path d="M18.9 25.8h7.2M22.5 22.4v6.6" stroke={interior} strokeWidth="1.6" />
+          <path d="M18 27.6c-.5-4.3 1-9.1 3.4-12.2" fill="none" stroke={topSheen} strokeWidth="1.3" />
         </g>
       )}
 
       {type === 'q' && (
-        <g stroke={outerStroke} strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round">
-          {/* 5 Crown Coronets */}
-          <circle cx="7.4" cy="13.5" r="2.1" fill={`url(#${gBody})`} />
-          <circle cx="14.4" cy="9.7" r="2.1" fill={`url(#${gBody})`} />
-          <circle cx="22.5" cy="8.1" r="2.3" fill={`url(#${gBody})`} />
-          <circle cx="30.6" cy="9.7" r="2.1" fill={`url(#${gBody})`} />
-          <circle cx="37.6" cy="13.5" r="2.1" fill={`url(#${gBody})`} />
-          {/* Sculpted Crown */}
+        <g stroke={outline} strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round">
+          {/* Crown Coronets */}
+          <circle cx="6.8" cy="13.2" r="2.2" fill={`url(#${gBody})`} />
+          <circle cx="14.1" cy="9.4" r="2.2" fill={`url(#${gBody})`} />
+          <circle cx="22.5" cy="7.8" r="2.4" fill={`url(#${gBody})`} />
+          <circle cx="30.9" cy="9.4" r="2.2" fill={`url(#${gBody})`} />
+          <circle cx="38.2" cy="13.2" r="2.2" fill={`url(#${gBody})`} />
+          {/* Sculpted Royal Crown */}
           <path
-            d="M8.4 15.6l5.1 10.6 1.8-14.3 4.6 13.7 2.6-15.2 2.6 15.2 4.6-13.7 1.8 14.3 5.1-10.6-3.3 18.8H11.7L8.4 15.6z"
+            d="M7.9 15.4l5.4 10.6 1.8-14.3 4.8 13.7 2.6-15.2 2.6 15.2 4.8-13.7 1.8 14.3 5.4-10.6-3.5 18.6H11.4L7.9 15.4z"
             fill={`url(#${gBody})`}
           />
-          {/* Jeweled Collar & Tiered Base */}
-          <path d="M11.6 34.4h21.8c1.1 0 1.8 1.4 1.8 1.9l.5 2.3H9.3l.5-2.3c0-.5.7-1.9 1.8-1.9z" fill={`url(#${gBase})`} />
-          <path d="M12.8 34.4c6.4-1.3 13-1.3 19.4 0" fill="none" stroke={detailStroke} strokeWidth="1.2" />
-          <path d="M11.2 19.5l3.1 8.8" fill="none" stroke={rimHighlight} strokeWidth="1.1" />
+          {/* Grounded Cushioned Pedestal */}
+          <path
+            d="M11.2 34h22.6c1.2 0 2 1.4 2.1 2.2l.8 3.3H8.3l.8-3.3c.1-.8.9-2.2 2.1-2.2z"
+            fill={`url(#${gPlinth})`}
+          />
+          <path d="M8.7 37.9h27.6" stroke={bevelRim} strokeWidth="1.3" fill="none" />
+          <path d="M12.3 33.8c6.7-1.4 13.7-1.4 20.4 0" fill="none" stroke={interior} strokeWidth="1.25" />
+          <path d="M10.8 19.3l3.1 8.8" fill="none" stroke={topSheen} strokeWidth="1.2" />
         </g>
       )}
 
       {type === 'k' && (
-        <g stroke={outerStroke} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-          {/* Finial Cross */}
-          <path d="M22.5 5.4v6.4M19.3 8h6.4" strokeWidth="2.1" stroke={outerStroke} />
-          <path d="M22.5 5.4v6.4M19.3 8h6.4" strokeWidth="1.1" stroke={isWhite ? '#f8f0db' : '#cbd5e1'} />
-          {/* Dual Imperial Cushions */}
+        <g stroke={outline} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          {/* Imperial Crown Finial */}
+          <path d="M22.5 5.2v6.6M19.1 8h6.8" strokeWidth="2.3" stroke={outline} />
+          <path d="M22.5 5.5v6M19.4 8h6.2" strokeWidth="1.15" stroke={isWhite ? '#ffffff' : '#65625f'} />
+          {/* Twin Crown Cushion Lobes */}
           <path
-            d="M22.5 14.3c-3.7-2.6-10.3-1-12.5 4.4-2.1 5.1 1.6 11.1 5 13.7h15c3.4-2.6 7.1-8.6 5-13.7-2.2-5.4-8.8-7-12.5-4.4z"
+            d="M22.5 14.1c-3.9-2.8-10.8-1.1-13 4.5-2.1 5.3 1.7 11.4 5.2 14h15.6c3.5-2.6 7.3-8.7 5.2-14-2.2-5.6-9.1-7.3-13-4.5z"
             fill={`url(#${gBody})`}
           />
-          {/* Central Miter Ridge */}
-          <path d="M22.5 14.3v18.1" stroke={detailStroke} strokeWidth="1.3" />
-          {/* Base Ring & Plinth */}
-          <path d="M12.5 32.4h20v3.2h-20z" fill={`url(#${gBevel})`} />
-          <path d="M10.4 35.6h24.2l.8 2.8H9.6l.8-2.8z" fill={`url(#${gBase})`} />
-          {/* Crown Rim Specular */}
-          <path d="M12.8 18.2c1.2-2.6 3.9-3.9 6.8-3.4" fill="none" stroke={rimHighlight} strokeWidth="1.2" />
+          {/* Central Miter & Bands */}
+          <path d="M22.5 14.1v18.5" stroke={interior} strokeWidth="1.45" />
+          <path d="M12.2 32.6h20.6v3.3H12.2z" fill={`url(#${gPlinth})`} />
+          <path d="M9.9 35.9h25.2l1.1 3.6H8.8l1.1-3.6z" fill={`url(#${gPlinth})`} />
+          <path d="M9.2 37.9h26.6" stroke={bevelRim} strokeWidth="1.4" fill="none" />
+          <path d="M12.4 18.2c1.3-2.7 4-4 7-3.5" fill="none" stroke={topSheen} strokeWidth="1.35" />
         </g>
       )}
     </svg>

@@ -1,0 +1,66 @@
+name: Build and Release Android APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Setup Python for icon generation
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install dependencies and build web bundle
+        run: |
+          bun install --frozen-lockfile || bun install
+          bun run typecheck
+          bun run build
+
+      - name: Generate Android project & glossy black icons
+        run: |
+          npx cap add android
+          python3 -m pip install --quiet pillow
+          python3 scripts/applyAndroidIcons.py
+          sed -i 's/versionCode 1/versionCode 3/' android/app/build.gradle
+          sed -i 's/versionName "1.0"/versionName "1.2.0"/' android/app/build.gradle
+          npx cap sync android
+
+      - name: Build Android APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../OnyxCoach.apk
+
+      - name: Attach OnyxCoach.apk to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: OnyxCoach ${{ github.ref_name }}
+          files: |
+            OnyxCoach.apk
+          generate_release_notes: true

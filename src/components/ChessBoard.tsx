@@ -182,12 +182,13 @@ export function ChessBoard({
     const el = dragGhostRef.current;
     if (!el) return;
     const sqSize = rect.width / 8;
-    const yLift = isTouch ? sqSize * 0.28 : 0;
+    const yLift = isTouch ? sqSize * 0.44 : 0;
     const x = clientX - rect.left - sqSize / 2;
     const y = clientY - rect.top - sqSize / 2 - yLift;
+    const scale = isTouch ? 1.44 : 1.18;
     el.style.width = `${sqSize}px`;
     el.style.height = `${sqSize}px`;
-    el.style.transform = `translate3d(${x}px, ${y}px, 0) scale(1.18)`;
+    el.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${scale})`;
   };
 
   const handleBoardPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -253,8 +254,8 @@ export function ChessBoard({
     if (st.moved) {
       e.preventDefault();
       positionGhost(e.clientX, e.clientY, st.rect, st.isTouch);
-      // Offset hit target slightly upward on touch to match visual lifted piece under finger
-      const targetClientY = st.isTouch ? e.clientY - st.rect.width / 8 * 0.16 : e.clientY;
+      // Offset hit target slightly upward on touch to match lifted piece above finger
+      const targetClientY = st.isTouch ? e.clientY - (st.rect.width / 8) * 0.24 : e.clientY;
       const nextHover = getSquareAtClientPoint(e.clientX, targetClientY, st.rect, flipped);
       setHoverSq((prev) => (prev === nextHover ? prev : nextHover));
     }
@@ -274,7 +275,7 @@ export function ChessBoard({
     }
 
     if (st.moved) {
-      const targetClientY = st.isTouch ? e.clientY - st.rect.width / 8 * 0.16 : e.clientY;
+      const targetClientY = st.isTouch ? e.clientY - (st.rect.width / 8) * 0.24 : e.clientY;
       const dropSq = getSquareAtClientPoint(e.clientX, targetClientY, st.rect, flipped);
       setDraggingFrom(null);
       setHoverSq(null);
@@ -282,13 +283,11 @@ export function ChessBoard({
         setSelected(null);
         onMoveAttempt?.(st.from, dropSq);
       } else {
-        // Snap smoothly back & retain selection on source square
         setSelected(st.from);
       }
       return;
     }
 
-    // Short tap without drag: toggle selection
     setDraggingFrom(null);
     setHoverSq(null);
     setSelected((prev) => (prev === st.from ? null : st.from));
@@ -301,6 +300,20 @@ export function ChessBoard({
     setDraggingFrom(null);
     setHoverSq(null);
   };
+
+  // Compute exact board coordinates for Chess.com-style huge circular drag halo
+  const haloCoords = useMemo(() => {
+    if (!draggingFrom || !hoverSq) return null;
+    const fIdx = FILES.indexOf(hoverSq[0]);
+    const rIdx = RANKS.indexOf(hoverSq[1]);
+    if (fIdx < 0 || rIdx < 0) return null;
+    const col = flipped ? 7 - fIdx : fIdx;
+    const row = flipped ? 7 - rIdx : rIdx;
+    return {
+      leftPct: (col + 0.5) * 12.5,
+      topPct: (row + 0.5) * 12.5
+    };
+  }, [draggingFrom, hoverSq, flipped]);
 
   // Vertical eval percentage calculation
   const clamped = Math.max(5, Math.min(95, evalWhitePercent));
@@ -364,7 +377,7 @@ export function ChessBoard({
               const isSelected = activeSource === sq;
               const isTarget = legalTargets.has(sq);
               const isHint = hintSquare === sq;
-              const isHoverHalo = Boolean(draggingFrom && hoverSq === sq);
+              const isHoverLegal = Boolean(draggingFrom && hoverSq === sq && isTarget);
               const piece = board[rIdx][fIdx];
               const isBeingDragged = draggingFrom === sq;
 
@@ -384,21 +397,15 @@ export function ChessBoard({
                 <div
                   key={sq}
                   data-square={sq}
-                  className={`square ${isLast ? 'is-last' : ''} ${isSelected ? 'is-selected' : ''}`}
+                  className={`square ${isLast ? 'is-last' : ''} ${isSelected ? 'is-selected' : ''} ${
+                    isHoverLegal ? 'is-hover-legal' : ''
+                  }`}
                   style={{ backgroundColor: bgColor }}
                   aria-label={`Square ${sq}${piece ? ` ${piece.color === 'w' ? 'White' : 'Black'} ${piece.type}` : ''}`}
                 >
                   {kingCheckSquare === sq && <div className="check-radial" />}
 
                   {isHint && <div className="puzzle-focus-ring" />}
-
-                  {/* Chess.com-style Touch/Drag Magnifying Halo Ring */}
-                  {isHoverHalo && (
-                    <div
-                      className="drag-target-halo"
-                      style={{ borderColor: palette.haloRing }}
-                    />
-                  )}
 
                   {piece && (
                     <div
@@ -434,7 +441,19 @@ export function ChessBoard({
             })
           )}
 
-          {/* Smooth 120-FPS Floating Drag Ghost Layer */}
+          {/* Chess.com-style Large Circular Touch Target Spotlight Overlay */}
+          {haloCoords && (
+            <div
+              className="board-drag-halo"
+              style={{
+                left: `${haloCoords.leftPct}%`,
+                top: `${haloCoords.topPct}%`
+              }}
+              aria-hidden="true"
+            />
+          )}
+
+          {/* Smooth 120-FPS Floating Drag Piece Layer */}
           <div
             ref={dragGhostRef}
             className={`drag-piece-ghost ${draggingFrom ? 'active' : ''}`}

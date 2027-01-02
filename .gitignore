@@ -2,6 +2,8 @@
 .*
 !.gitignore
 !.gcloudignore
+!.github/
+!.github/**
 
 node_modules/
 dist/

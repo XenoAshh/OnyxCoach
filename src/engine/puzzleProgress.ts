@@ -463,3 +463,63 @@ export function buildDailyTrainingPuzzle(raw: {
     return null;
   }
 }
+
+const DAILY_SEEN_KEY = 'onyxcoach_daily_done_date_v1';
+const SEEN_TIER_KEY = 'onyxcoach_seen_tier_unlock_v1';
+
+export function buildOfflineDailyPuzzle(
+  allPuzzles: TrainingPuzzle[],
+  offset = 0
+): TrainingPuzzle {
+  const pool = allPuzzles.filter((p) => p.elo >= 1000);
+  const source = pool.length > 0 ? pool : allPuzzles;
+  const iso = todayIsoDate();
+  let hash = 0;
+  for (let i = 0; i < iso.length; i++) {
+    hash = (hash * 31 + iso.charCodeAt(i)) >>> 0;
+  }
+  const idx = (hash + Math.max(0, offset) * 37) % source.length;
+  const picked = source[idx] || source[0];
+  return {
+    ...picked,
+    id: offset === 0 ? `daily-${iso}` : `daily-${iso}-alt-${offset}`,
+    stage: 0,
+    theme: offset === 0 ? `Daily Puzzle • ${picked.theme}` : `Bonus Daily • ${picked.theme}`
+  };
+}
+
+export function isDailyCompletedToday(): boolean {
+  try {
+    return localStorage.getItem(DAILY_SEEN_KEY) === todayIsoDate();
+  } catch {
+    return false;
+  }
+}
+
+export function markDailyCompletedToday(): void {
+  try {
+    localStorage.setItem(DAILY_SEEN_KEY, todayIsoDate());
+  } catch {
+    // ignore
+  }
+}
+
+export function getLastSeenUnlockedTierIndex(): number {
+  try {
+    const raw = localStorage.getItem(SEEN_TIER_KEY);
+    if (raw === null) return -1;
+    const n = Number(raw);
+    return Number.isFinite(n) ? Math.max(0, Math.min(7, Math.floor(n))) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function setLastSeenUnlockedTierIndex(tierIndex: number): void {
+  try {
+    localStorage.setItem(SEEN_TIER_KEY, String(Math.max(0, Math.min(7, Math.floor(tierIndex)))));
+  } catch {
+    // ignore
+  }
+}
+
