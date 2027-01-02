@@ -3,6 +3,7 @@ import { CalendarCheck, CheckCircle2, Search, Shuffle, Sparkles, Upload, Clock, 
 import type { ChessComProfile, EloBracket, ImportedGameMeta } from '../types/chess';
 import type { AnalysisProgress } from '../engine/gameAnalyzer';
 import { apiUrl } from '../engine/apiConfig';
+import onyxLogo from '../assets/onyx-logo.png';
 
 const ELO_OPTIONS: Array<{ id: EloBracket; title: string; range: string }> = [
   { id: 'beginner', title: 'Beginner', range: '< 800' },
@@ -146,7 +147,7 @@ export function HomeScreen({
         {/* Hero Brand Bento Card (Pic 4 Liquid Glass Knight Logo + OnyxCoach) */}
         <header className="glass-panel brand-bento bento-span-2">
           <div className="brand-logo-frame">
-            <img src="/logo.png" alt="OnyxCoach liquid glass knight logo" />
+            <img src={onyxLogo} alt="OnyxCoach liquid glass knight logo" />
           </div>
           <div style={{ minWidth: 0 }}>
             <h1 className="brand-title">OnyxCoach</h1>

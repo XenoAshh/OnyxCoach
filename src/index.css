@@ -3679,65 +3679,66 @@ a:focus-visible,
   border: 1px solid rgba(248, 113, 113, 0.35);
 }
 
-/* Full-Bleed Chess.com Winding Biome Map */
+/* Full-Bleed Chess.com Winding Biome Map (High-FPS Android Scroll Optimized) */
 .journey-viewport {
   position: relative;
   min-height: 100svh;
   width: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
   background: #141720;
 }
 
-.journey-top-overlay {
+.journey-top-chesscom {
   position: fixed;
-  top: max(12px, env(safe-area-inset-top));
-  left: 50%;
-  transform: translate3d(-50%, 0, 0);
-  width: min(calc(100% - 24px), 620px);
-  z-index: 32;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 34;
+  padding: max(10px, env(safe-area-inset-top)) 16px 12px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
+  background: linear-gradient(180deg, rgba(10, 14, 18, 0.86) 0%, rgba(10, 14, 18, 0.56) 66%, rgba(10, 14, 18, 0) 100%);
   pointer-events: none;
 }
 
-.journey-tier-chip,
-.journey-score-chip {
+.journey-header-badge-btn {
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  height: 36px;
-  padding: 0 13px;
-  border-radius: 999px;
-  background: rgba(11, 14, 21, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.38);
+  gap: 10px;
+  background: transparent;
+  border: none;
+  padding: 4px 10px;
   color: #ffffff;
-  font-size: 0.84rem;
-  font-weight: 800;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-}
-
-.journey-tier-chip {
   cursor: pointer;
 }
 
-.journey-chip-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
+.journey-header-gem {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 2px solid rgba(255, 255, 255, 0.72);
   transform: rotate(45deg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.45);
 }
 
-.journey-chip-sep {
-  opacity: 0.45;
+.journey-header-gem > span {
+  transform: rotate(-45deg);
+  font-size: 0.72rem;
+  font-weight: 900;
+  color: #ffffff;
+  line-height: 1;
 }
 
-.journey-chip-lvl {
-  color: #cbd5e1;
-  font-weight: 700;
+.journey-header-title {
+  font-size: 1.18rem;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
 }
 
 .journey-toast {
@@ -3785,8 +3786,15 @@ a:focus-visible,
 .biome-zone {
   position: relative;
   width: 100%;
-  padding: 58px 0 48px;
+  padding: 58px 0 58px;
   overflow: hidden;
+  contain: layout paint;
+}
+
+.biome-zone.has-diagonal-join {
+  margin-top: -28px;
+  padding-top: 76px;
+  clip-path: polygon(0 28px, 100% 0, 100% 100%, 0 100%);
 }
 
 .biome-checkerboard-svg {
@@ -3799,48 +3807,26 @@ a:focus-visible,
   pointer-events: none;
 }
 
-.biome-diagonal-divider {
-  position: absolute;
-  left: -6%;
-  right: -6%;
-  top: -16px;
-  height: 36px;
-  background: linear-gradient(180deg, rgba(14, 18, 26, 0.42), rgba(255, 255, 255, 0.18), rgba(0, 0, 0, 0.3));
-  transform: rotate(-2.2deg);
-  border-top: 2px solid rgba(255, 255, 255, 0.28);
-  border-bottom: 3px solid rgba(0, 0, 0, 0.38);
-  z-index: 3;
-  pointer-events: none;
-}
-
 .biome-ground-sign {
   position: relative;
   z-index: 4;
-  width: min(calc(100% - 32px), 560px);
-  margin: 0 auto 14px;
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 5px 13px;
+  padding: 4px 12px;
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.32);
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   color: #ffffff;
-  margin-left: max(16px, calc(50% - 260px));
+  margin-left: max(16px, calc(50% - 250px));
+  margin-bottom: 10px;
 }
 
 .biome-sign-name {
-  font-size: 0.82rem;
+  font-size: 0.76rem;
   font-weight: 900;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
-}
-
-.biome-sign-elo {
-  font-size: 0.74rem;
-  font-weight: 700;
-  color: rgba(255, 255, 255, 0.86);
 }
 
 .biome-trail-stack {
@@ -3850,8 +3836,8 @@ a:focus-visible,
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 24px;
-  padding: 12px 16px 26px;
+  gap: 20px;
+  padding: 8px 14px 28px;
 }
 
 .biome-stage-band {
@@ -3859,32 +3845,32 @@ a:focus-visible,
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 78px;
+  min-height: 82px;
 }
 
+/* Large Cozy 2.5D/3D Isometric Diorama Models (baked ground shadow, zero GPU filter!) */
 .biome-prop-anchor {
   position: absolute;
   top: 50%;
   transform: translate3d(0, -50%, 0);
-  width: clamp(92px, 26vw, 134px);
+  width: clamp(128px, 36vw, 184px);
   z-index: 1;
-  pointer-events: auto;
-  cursor: pointer;
-  filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.26));
+  pointer-events: none;
 }
 
 .biome-prop-anchor.prop-left {
-  left: max(4px, 2%);
+  left: 4px;
 }
 
 .biome-prop-anchor.prop-right {
-  right: max(4px, 2%);
+  right: 4px;
 }
 
-.biome-prop-svg {
+.biome-prop-img {
   width: 100%;
   height: auto;
   display: block;
+  user-select: none;
 }
 
 .biome-diamond-lane {
@@ -3902,7 +3888,7 @@ a:focus-visible,
   border-radius: 13px;
   background: #ffffff;
   border: 2px solid #81b64c;
-  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.44);
   animation: frontierCoachBob 1.9s ease-in-out infinite;
   z-index: 5;
 }
@@ -3928,11 +3914,11 @@ a:focus-visible,
   }
 }
 
-/* Tactile 3D Extruded Diamond Paver (Chess.com Exact Look) */
+/* Tactile 3D Extruded Diamond Paver (Chess.com Exact Look - Zero blur() shaders!) */
 .biome-diamond-btn {
   position: relative;
-  width: 72px;
-  height: 72px;
+  width: 74px;
+  height: 74px;
   border: none;
   background: transparent;
   padding: 0;
@@ -3940,7 +3926,7 @@ a:focus-visible,
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: transform 130ms var(--ease-liquid);
+  transition: transform 120ms var(--ease-liquid);
 }
 
 .biome-diamond-btn:active {
@@ -3949,19 +3935,34 @@ a:focus-visible,
 
 .biome-diamond-btn.is-current .diamond-topface {
   box-shadow:
-    inset 0 2px 3px rgba(255, 255, 255, 0.65),
+    inset 0 2px 3px rgba(255, 255, 255, 0.68),
     0 0 0 3px #85e84f,
-    0 0 22px rgba(133, 232, 79, 0.72);
+    0 0 18px rgba(133, 232, 79, 0.7);
 }
 
-.diamond-shadow {
+.diamond-shadow-soft {
   position: absolute;
-  width: 60px;
-  height: 60px;
-  border-radius: 13px;
-  background: rgba(0, 0, 0, 0.36);
+  width: 61px;
+  height: 61px;
+  border-radius: 14px;
+  background: rgba(8, 12, 16, 0.3);
   transform: translate3d(0, 10px, 0) rotate(45deg) scaleY(0.84);
-  filter: blur(2px);
+}
+
+.diamond-corner-tufts {
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  width: 50px;
+  height: 16px;
+  transform: translate3d(-50%, 0, 0);
+  background:
+    radial-gradient(circle at 14% 70%, #68b842 0 4px, transparent 4.5px),
+    radial-gradient(circle at 24% 85%, #4a8c2c 0 3.5px, transparent 4px),
+    radial-gradient(circle at 84% 72%, #68b842 0 4px, transparent 4.5px),
+    radial-gradient(circle at 74% 86%, #4a8c2c 0 3.5px, transparent 4px);
+  pointer-events: none;
+  z-index: 1;
 }
 
 .diamond-extrude {
@@ -3980,6 +3981,17 @@ a:focus-visible,
   border: 2px solid;
   transform: translate3d(0, -1px, 0) rotate(45deg) scaleY(0.86);
   box-shadow: inset 0 2px 2px rgba(255, 255, 255, 0.45);
+  overflow: hidden;
+}
+
+.style-wood-ring .diamond-topface::after {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  border-radius: 9px;
+  border: 2px solid rgba(52, 98, 22, 0.28);
+  box-shadow: inset 0 0 0 5px rgba(255, 255, 255, 0.08);
+  pointer-events: none;
 }
 
 .diamond-face-content {
@@ -3989,7 +4001,7 @@ a:focus-visible,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  text-shadow: 0 2px 3px rgba(0, 0, 0, 0.45);
+  text-shadow: 0 2px 3px rgba(0, 0, 0, 0.32);
 }
 
 .diamond-stage-digit {
@@ -3999,7 +4011,7 @@ a:focus-visible,
   letter-spacing: -0.02em;
 }
 
-/* Misty Billowing Multi-Layered Clouds Across Locked Realms */
+/* Crisp Lightweight Billowing Clouds Across Locked Realms (Zero GPU lag!) */
 .biome-clouds-overlay {
   position: absolute;
   inset: 0;
@@ -4011,12 +4023,7 @@ a:focus-visible,
 .clouds-veil-mist {
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    90deg,
-    rgba(220, 236, 250, 0.56) 0%,
-    rgba(218, 234, 248, 0.14) 50%,
-    rgba(220, 236, 250, 0.56) 100%
-  );
+  background: rgba(214, 232, 248, 0.34);
   transition: opacity 900ms ease;
 }
 
@@ -4031,7 +4038,7 @@ a:focus-visible,
 
 .cloud-curtain-row {
   position: relative;
-  height: 220px;
+  height: 240px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -4041,9 +4048,7 @@ a:focus-visible,
 .cloud-bank-right {
   width: 56%;
   max-width: 280px;
-  height: 190px;
-  animation: cloudFloatSlow 6s ease-in-out infinite alternate;
-  will-change: transform, opacity;
+  height: 200px;
   transition: transform 1.25s cubic-bezier(0.22, 1, 0.36, 1), opacity 1.1s ease;
 }
 
@@ -4053,22 +4058,11 @@ a:focus-visible,
 
 .cloud-bank-right {
   margin-right: -14%;
-  animation-delay: -2.4s;
 }
 
 .cloud-cluster-svg {
   width: 100%;
   height: 100%;
-  filter: drop-shadow(0 8px 14px rgba(105, 134, 168, 0.38));
-}
-
-@keyframes cloudFloatSlow {
-  from {
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    transform: translate3d(0, 6px, 0);
-  }
 }
 
 /* Cloud-Parting Animation when a New Tier Unlocks! */
@@ -4077,13 +4071,11 @@ a:focus-visible,
 }
 
 .biome-clouds-overlay.clouds-parting .cloud-bank-left {
-  animation: none;
   transform: translate3d(-135%, -20px, 0) scale(1.06);
   opacity: 0;
 }
 
 .biome-clouds-overlay.clouds-parting .cloud-bank-right {
-  animation: none;
   transform: translate3d(135%, -20px, 0) scale(1.06);
   opacity: 0;
 }
