@@ -159,6 +159,7 @@ export function ChessBoard({
   evalLabel = '0.0',
   hintSquare = null,
   evalHidden = false,
+  hideEvalBar = false,
   miniMode = false,
   starSquares = [],
   onMoveAttempt
@@ -177,6 +178,7 @@ export function ChessBoard({
   evalLabel?: string;
   hintSquare?: string | null;
   evalHidden?: boolean;
+  hideEvalBar?: boolean;
   miniMode?: boolean;
   starSquares?: string[];
   onMoveAttempt?: (from: string, to: string) => void;
@@ -429,8 +431,9 @@ export function ChessBoard({
   const whiteDominates = !evalHidden && clamped >= 50;
 
   return (
-    <div className="board-stage">
+    <div className={`board-stage ${hideEvalBar ? "board-stage-no-eval" : ""}`}>
       {/* Vertical Evaluation Bar */}
+      {!hideEvalBar && (
       <div
         className={`eval-bar-vertical ${evalHidden ? 'eval-bar-hidden' : ''}`}
         aria-label={`Position evaluation ${evalHidden ? 'hidden until solved' : evalLabel}`}
@@ -462,6 +465,7 @@ export function ChessBoard({
           {evalHidden ? '?' : evalLabel}
         </span>
       </div>
+      )}
 
       {/* 8x8 Chessboard */}
       <div className="board-shell">

@@ -342,14 +342,15 @@ export function PuzzleSolveScreen({
         setLastMove({ from, to });
         setHintTier((h) => (h === 2 ? 1 : h));
 
+        const afterChess = new Chess(afterFen);
         const nextIdx = stepIndex + 1;
-        if (nextIdx >= puzzle.solution.length || boardBefore.isCheckmate()) {
+        if (nextIdx >= puzzle.solution.length || afterChess.isCheckmate()) {
           finishSolve(afterFen);
           return;
         }
 
         playChessSound(
-          boardBefore.inCheck() ? 'check' : moved.captured ? 'capture' : 'move',
+          afterChess.inCheck() ? 'check' : moved.captured ? 'capture' : 'move',
           settings.soundEnabled
         );
         triggerHaptic('medium', settings.hapticsEnabled);

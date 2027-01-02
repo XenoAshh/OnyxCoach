@@ -1,8 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, CheckCircle2, Lightbulb, RotateCcw, Sparkles } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Lightbulb,
+  RotateCcw,
+  ShieldCheck,
+  Sparkles,
+  Star,
+  Target,
+  Trophy
+} from 'lucide-react';
 import { Chess } from 'chess.js';
 import type { BoardArrow } from '../types/chess';
-import type { LearnLesson, LearnPart } from '../types/learn';
+import type { LearnLesson, LearnPart, LearnSection } from '../types/learn';
 import type { AppSettings } from '../engine/appSettings';
 import {
   applyMiniMove,
@@ -16,9 +26,13 @@ import { playChessSound, triggerHaptic } from '../engine/soundHaptics';
 import { ChessBoard } from './ChessBoard';
 import { CoachAvatar } from './CoachAvatar';
 
-function renderStepArrows(part: LearnPart, showHint: boolean): BoardArrow[] {
-  if (part.arrows && part.arrows.length > 0 && showHint) return part.arrows;
+function renderStepArrows(
+  part: LearnPart,
+  showHint: boolean,
+  hasMoved: boolean
+): BoardArrow[] {
   if (showHint) {
+    if (part.arrows && part.arrows.length > 0) return part.arrows;
     if (part.bestMove) {
       return [{ from: part.bestMove.slice(0, 2), to: part.bestMove.slice(2, 4), variant: 'best' }];
     }
@@ -26,11 +40,16 @@ function renderStepArrows(part: LearnPart, showHint: boolean): BoardArrow[] {
       return [{ from: part.solution[0].slice(0, 2), to: part.solution[0].slice(2, 4), variant: 'best' }];
     }
   }
-  return part.arrows ?? [];
+  // Hide opening guide arrows once the player makes a move so they never point at empty squares!
+  if (!hasMoved && part.arrows && part.arrows.length > 0) {
+    return part.arrows;
+  }
+  return [];
 }
 
 export function LessonSolveScreen({
   lesson,
+  section = null,
   initialPartIndex = 0,
   settings,
   onPartComplete,
@@ -38,9 +57,10 @@ export function LessonSolveScreen({
   onBack
 }: {
   lesson: LearnLesson;
+  section?: LearnSection | null;
   initialPartIndex?: number;
   settings: AppSettings;
-  onPartComplete: (lesson: LearnLesson, part: LearnPart) => boolean; // returns true if whole lesson done
+  onPartComplete: (lesson: LearnLesson, part: LearnPart) => boolean;
   onNextLesson: () => void;
   onBack: () => void;
 }) {
@@ -87,21 +107,26 @@ export function LessonSolveScreen({
     return clearTimer;
   }, [part]);
 
+  // Reset partIdx when lesson itself changes (e.g. tapping Next Lesson)
+  useEffect(() => {
+    setPartIdx(Math.max(0, Math.min(lesson.parts.length - 1, initialPartIndex)));
+  }, [lesson.id, initialPartIndex, lesson.parts.length]);
+
   const finishPart = (customMsg?: string) => {
     setStatus('solved');
     setCoachText(customMsg || 'Clean move! Nice work!');
     playChessSound('solve', settings.soundEnabled);
     triggerHaptic('success', settings.hapticsEnabled);
-    const completedAll = onPartComplete(lesson, part);
+    onPartComplete(lesson, part);
 
     clearTimer();
     advanceTimerRef.current = window.setTimeout(() => {
       if (partIdx + 1 < lesson.parts.length) {
         setPartIdx((i) => i + 1);
-      } else if (completedAll || partIdx + 1 >= lesson.parts.length) {
+      } else {
         setStatus('lesson_done');
       }
-    }, 920);
+    }, 900);
   };
 
   const resetCurrentPart = () => {
@@ -119,9 +144,7 @@ export function LessonSolveScreen({
   const handleMoveAttempt = (from: string, to: string) => {
     if (status === 'solved' || status === 'lesson_done') return;
 
-    // -------------------------------------------------------------
     // MODE A: Lichess Learn Star Collection ('targets')
-    // -------------------------------------------------------------
     if (part.mode === 'targets') {
       const parsed = parseFenPlacement(fen);
       const { next, promoted } = applyMiniMove(parsed.board, from, to);
@@ -146,9 +169,7 @@ export function LessonSolveScreen({
       return;
     }
 
-    // -------------------------------------------------------------
     // MODE B: Capture All Undefended Black Pieces ('capture_all')
-    // -------------------------------------------------------------
     if (part.mode === 'capture_all') {
       const parsed = parseFenPlacement(fen);
       const { next, captured } = applyMiniMove(parsed.board, from, to);
@@ -156,7 +177,7 @@ export function LessonSolveScreen({
 
       if (landedAttacked) {
         setStatus('wrong');
-        setCoachText('Oops! That square is guarded by a black piece. Try another order!');
+        setCoachText('Careful — that square is guarded! Pick an unguarded target first.');
         playChessSound('wrong', settings.soundEnabled);
         triggerHaptic('error', settings.hapticsEnabled);
         return;
@@ -167,11 +188,7 @@ export function LessonSolveScreen({
       setLastMove({ from, to });
       const blacksLeft = Object.values(next).filter((p) => p.color === 'b').length;
 
-      if (captured) {
-        playChessSound('capture', settings.soundEnabled);
-      } else {
-        playChessSound('move', settings.soundEnabled);
-      }
+      playChessSound(captured ? 'capture' : 'move', settings.soundEnabled);
 
       if (blacksLeft === 0) {
         finishPart('Every black piece captured safely!');
@@ -183,9 +200,7 @@ export function LessonSolveScreen({
       return;
     }
 
-    // -------------------------------------------------------------
     // MODE C: Capture Highest-Value Piece ('capture_best')
-    // -------------------------------------------------------------
     if (part.mode === 'capture_best') {
       const moveUci = `${from}${to}`;
       if (part.bestMove && moveUci === part.bestMove.slice(0, 4)) {
@@ -203,9 +218,7 @@ export function LessonSolveScreen({
       return;
     }
 
-    // -------------------------------------------------------------
     // MODE D: Give Check in One ('make_check')
-    // -------------------------------------------------------------
     if (part.mode === 'make_check') {
       const parsed = parseFenPlacement(fen);
       const { next } = applyMiniMove(parsed.board, from, to);
@@ -215,16 +228,14 @@ export function LessonSolveScreen({
         finishPart('Check! You forced the enemy king to respond.');
       } else {
         setStatus('wrong');
-        setCoachText('That does not check the black king. Aim right at the king!');
+        setCoachText('That move does not check the black king. Aim right at the king!');
         playChessSound('wrong', settings.soundEnabled);
         triggerHaptic('error', settings.hapticsEnabled);
       }
       return;
     }
 
-    // -------------------------------------------------------------
     // MODE E: Castling ('castle')
-    // -------------------------------------------------------------
     if (part.mode === 'castle') {
       try {
         const chess = new Chess(fen);
@@ -233,7 +244,7 @@ export function LessonSolveScreen({
         if (mv.san === 'O-O' || mv.san === 'O-O-O') {
           setFen(chess.fen());
           setLastMove({ from, to });
-          finishPart(`Castled (${mv.san})! Your king is tucked away and rook is active.`);
+          finishPart(`Castled (${mv.san})! King tucked safely away and rook activated.`);
         } else {
           setStatus('wrong');
           setCoachText('Slide your king two squares toward the rook to castle!');
@@ -246,9 +257,7 @@ export function LessonSolveScreen({
       return;
     }
 
-    // -------------------------------------------------------------
     // MODE F: Full Chess.js Verified Multi-Move Puzzle ('puzzle')
-    // -------------------------------------------------------------
     const expectedUci = part.solution?.[solIdx];
     if (!expectedUci) return;
 
@@ -267,16 +276,15 @@ export function LessonSolveScreen({
 
       setFen(chess.fen());
       setLastMove({ from: mv.from, to: mv.to });
-      playChessSound(mv.captured ? 'capture' : 'move', settings.soundEnabled);
+      playChessSound(chess.inCheck() ? 'check' : mv.captured ? 'capture' : 'move', settings.soundEnabled);
 
       const nextIdx = solIdx + 1;
       const solutionLen = part.solution?.length ?? 1;
-      if (nextIdx >= solutionLen) {
+      if (nextIdx >= solutionLen || chess.isCheckmate()) {
         finishPart('Brilliant! Line solved cleanly.');
         return;
       }
 
-      // Auto-play opponent's response from the verified solution line
       setSolIdx(nextIdx);
       setStatus('playing');
       const replyUci = part.solution![nextIdx];
@@ -293,7 +301,7 @@ export function LessonSolveScreen({
             setFen(oppChess.fen());
             setLastMove({ from: reply.from, to: reply.to });
             setSolIdx(nextIdx + 1);
-            playChessSound(reply.captured ? 'capture' : 'move', settings.soundEnabled);
+            playChessSound(oppChess.inCheck() ? 'check' : reply.captured ? 'capture' : 'move', settings.soundEnabled);
             setCoachText('Your turn — find the finishing move!');
           }
         } catch {
@@ -313,10 +321,44 @@ export function LessonSolveScreen({
     return null;
   }, [showHint, part, remainingStars, solIdx]);
 
-  const arrows = useMemo(() => renderStepArrows(part, showHint), [part, showHint]);
+  const arrows = useMemo(
+    () => renderStepArrows(part, showHint, lastMove !== null),
+    [part, showHint, lastMove]
+  );
+
+  const blackPiecesLeft = useMemo(() => {
+    if (part.mode !== 'capture_all') return 0;
+    return Object.values(parseFenPlacement(fen).board).filter((p) => p.color === 'b').length;
+  }, [part.mode, fen]);
+
+  const accent = section?.accent ?? '#2dd4bf';
+  const glow = section?.glow ?? 'rgba(29, 181, 155, 0.22)';
+
+  const objectiveLabel =
+    part.mode === 'targets'
+      ? `${remainingStars.length} star${remainingStars.length === 1 ? '' : 's'} left`
+      : part.mode === 'capture_all'
+        ? `${blackPiecesLeft} left`
+        : part.mode === 'capture_best'
+          ? 'Best capture'
+          : part.mode === 'make_check'
+            ? 'Give check'
+            : part.mode === 'castle'
+              ? 'Castle king'
+              : part.flipped
+                ? 'Black to move'
+                : 'White to move';
 
   return (
-    <div className="lesson-solve-screen">
+    <div
+      className="lesson-solve-screen"
+      style={
+        {
+          ['--ls-accent' as string]: accent,
+          ['--ls-glow' as string]: glow
+        } as React.CSSProperties
+      }
+    >
       {/* Top Bar */}
       <header className="topbar lesson-topbar">
         <button
@@ -333,7 +375,10 @@ export function LessonSolveScreen({
 
         <div className="lesson-top-center">
           <strong className="lesson-top-title">{lesson.title}</strong>
-          <span className="lesson-part-pill num-slashed">
+          <span
+            className="lesson-part-pill num-slashed"
+            style={{ color: accent, borderColor: `${accent}55`, background: `${accent}1f` }}
+          >
             {partIdx + 1}/{lesson.parts.length}
           </span>
         </div>
@@ -348,11 +393,12 @@ export function LessonSolveScreen({
         </button>
       </header>
 
-      {/* Progress Dots */}
+      {/* Cozy Clickable Step Progress Bars */}
       <div className="lesson-parts-progress" aria-label={`Part ${partIdx + 1} of ${lesson.parts.length}`}>
         {lesson.parts.map((pt, i) => (
-          <span
+          <button
             key={pt.id}
+            type="button"
             className={`lesson-step-bar ${
               i < partIdx || (i === partIdx && (status === 'solved' || status === 'lesson_done'))
                 ? 'is-done'
@@ -360,22 +406,54 @@ export function LessonSolveScreen({
                   ? 'is-active'
                   : ''
             }`}
+            aria-label={`Jump to part ${i + 1}: ${pt.title}`}
+            onClick={() => {
+              clearTimer();
+              playChessSound('tap', settings.soundEnabled);
+              setPartIdx(i);
+            }}
           />
         ))}
       </div>
 
       {/* Main Play Area */}
       <main className="lesson-solve-main">
-        {/* Coach Instruction Strip */}
-        <div className={`lesson-coach-card glass-panel ${status === 'solved' ? 'is-good' : status === 'wrong' ? 'is-bad' : ''}`}>
-          <CoachAvatar size={42} mood={status === 'solved' ? 'excited' : status === 'wrong' ? 'alert' : 'calm'} />
+        {/* Cozy Section + Live Objective Strip */}
+        <div className="lesson-meta-strip">
+          <span className="lesson-section-chip" style={{ color: accent }}>
+            {section?.title ?? 'Lesson'}
+          </span>
+          <span className="lesson-objective-chip">
+            {part.mode === 'targets' ? (
+              <Star size={13} fill="#facc15" color="#facc15" />
+            ) : part.mode === 'castle' ? (
+              <ShieldCheck size={13} color={accent} />
+            ) : (
+              <Target size={13} color={accent} />
+            )}
+            <span>{objectiveLabel}</span>
+          </span>
+        </div>
+
+        {/* Plush Coach Instruction Card */}
+        <div
+          className={`lesson-coach-card ${
+            status === 'solved' ? 'is-good' : status === 'wrong' ? 'is-bad' : ''
+          }`}
+        >
+          <div className="lesson-coach-avatar">
+            <CoachAvatar
+              size={44}
+              mood={status === 'solved' ? 'excited' : status === 'wrong' ? 'alert' : 'calm'}
+            />
+          </div>
           <div className="lesson-coach-copy">
             <strong>{part.title}</strong>
             <p>{coachText}</p>
           </div>
         </div>
 
-        {/* Full Chessboard with Star Targets & 2.5D Pieces */}
+        {/* Full Chessboard with Grounded Soft Shadow & Gold Star Targets */}
         <div className="lesson-board-wrap">
           <ChessBoard
             fen={fen}
@@ -388,6 +466,7 @@ export function LessonSolveScreen({
             hapticsEnabled={settings.hapticsEnabled}
             interactive={status !== 'solved' && status !== 'lesson_done'}
             evalHidden
+            hideEvalBar
             miniMode={isMini}
             starSquares={part.mode === 'targets' ? remainingStars : []}
             hintSquare={hintSquare}
@@ -395,30 +474,40 @@ export function LessonSolveScreen({
           />
         </div>
 
-        {/* Lesson Complete Overlay Card */}
+        {/* Lesson Complete Celebration Card OR Cozy Controls */}
         {status === 'lesson_done' ? (
-          <div className="lesson-complete-banner glass-panel">
+          <div className="lesson-complete-banner">
             <div className="lesson-complete-icon">
-              <CheckCircle2 size={28} color="#4ade80" />
+              <Trophy size={28} color="#facc15" />
             </div>
-            <div>
-              <strong>{lesson.title} Complete!</strong>
-              <span>All {lesson.parts.length} parts mastered. Ready for the next step?</span>
+            <strong>{lesson.title} Mastered!</strong>
+            <span className="num-slashed">
+              All {lesson.parts.length}/{lesson.parts.length} parts completed cleanly.
+            </span>
+            <div className="lesson-complete-actions">
+              <button
+                type="button"
+                className="lesson-ctrl-btn"
+                onClick={() => setPartIdx(0)}
+              >
+                <RotateCcw size={16} />
+                <span>Replay</span>
+              </button>
+              <button
+                type="button"
+                className="emerald-3d-btn"
+                onClick={onNextLesson}
+              >
+                <span>Next Lesson</span>
+                <ArrowRight size={18} />
+              </button>
             </div>
-            <button
-              type="button"
-              className="emerald-3d-btn"
-              onClick={onNextLesson}
-            >
-              <span>Next Lesson</span>
-              <ArrowRight size={18} />
-            </button>
           </div>
         ) : (
           <div className="lesson-bottom-controls">
             <button
               type="button"
-              className="btn btn-ghost lesson-hint-btn"
+              className="lesson-ctrl-btn"
               onClick={() => {
                 setShowHint(true);
                 setCoachText(part.hint);
@@ -426,13 +515,13 @@ export function LessonSolveScreen({
                 triggerHaptic('light', settings.hapticsEnabled);
               }}
             >
-              <Lightbulb size={17} />
+              <Lightbulb size={17} color="#facc15" />
               <span>Hint</span>
             </button>
 
             <button
               type="button"
-              className="btn btn-ghost lesson-retry-btn"
+              className="lesson-ctrl-btn"
               onClick={resetCurrentPart}
             >
               <RotateCcw size={16} />
@@ -442,8 +531,11 @@ export function LessonSolveScreen({
             {partIdx + 1 < lesson.parts.length && status === 'solved' && (
               <button
                 type="button"
-                className="emerald-3d-btn"
-                onClick={() => setPartIdx((i) => i + 1)}
+                className="emerald-3d-btn lesson-quick-next"
+                onClick={() => {
+                  clearTimer();
+                  setPartIdx((i) => i + 1);
+                }}
               >
                 <Sparkles size={16} />
                 <span>Next</span>

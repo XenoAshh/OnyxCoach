@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Check, GraduationCap, List, Play, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, GraduationCap, List, Play, Sparkles, X } from 'lucide-react';
 import { ALL_LEARN_LESSONS, LEARN_SECTIONS } from '../data/learnCurriculum';
 import type {
   LearnLesson,
@@ -26,10 +26,10 @@ const PIECE_3D_IMG: Record<LearnPieceIcon, string> = {
   pawn: piecePawnImg
 };
 
-// Smooth serpentine trail alternating around flanking 3D white porcelain chess pieces
-const LEARN_WINDING_X = [-34, -56, -42, -12, 32, 56, 42, 10, -28, -52];
+// Smooth serpentine trail alternating cleanly around flanking 3D white ceramic chess pieces
+const LEARN_WINDING_X = [-34, -56, -40, -10, 34, 56, 40, 10, -28, -50];
 
-// Highest mastery at top -> Learn To Play at bottom (scroll upward like Chess.com Screenshots 3-7!)
+// Highest mastery at top -> Learn To Play at bottom (climb upward like Chess.com)
 const LEARN_SECTIONS_TOP_DOWN = [...LEARN_SECTIONS].reverse();
 
 interface SectionBlockProps {
@@ -50,6 +50,11 @@ const LearnSectionBlock = memo(function LearnSectionBlock({
   onSelectLesson
 }: SectionBlockProps) {
   const lessonsTopDown = useMemo(() => [...section.lessons].reverse(), [section.lessons]);
+  const secCompleted = useMemo(
+    () => section.lessons.filter((l) => completedSet.has(l.id)).length,
+    [section.lessons, completedSet]
+  );
+  const secPct = Math.round((secCompleted / Math.max(1, section.lessons.length)) * 100);
 
   return (
     <section
@@ -64,24 +69,24 @@ const LearnSectionBlock = memo(function LearnSectionBlock({
       }
       aria-label={section.title}
     >
-      {/* Chess.com Charcoal Diagonal Checkerboard tinted per section */}
-      <svg className="learn-checkerboard-svg" aria-hidden="true">
-        <defs>
-          <pattern id={`lpat-${section.id}`} width="88" height="88" patternUnits="userSpaceOnUse">
-            <rect width="88" height="88" fill="#171b1f" />
-            <polygon points="44,0 88,44 44,88 0,44" fill="#121518" />
-          </pattern>
-        </defs>
-        <rect width="100%" height="100%" fill={`url(#lpat-${section.id})`} />
-      </svg>
-
-      {/* Subtle Ambient Color Glow & Section Title Sign */}
+      {/* Subtle Ambient Color Glow & Cozy Rounded Section Banner */}
       <div className="learn-section-glow" aria-hidden="true" />
-      <div className="learn-section-sign">
-        <span className="learn-sign-title" style={{ color: section.accent }}>
-          {section.title}
-        </span>
+      <div className="learn-section-banner">
+        <div className="learn-section-banner-top">
+          <span className="learn-sign-title" style={{ color: section.accent }}>
+            {section.title}
+          </span>
+          <span className="learn-sec-badge num-slashed">
+            {secCompleted}/{section.lessons.length}
+          </span>
+        </div>
         <span className="learn-sign-sub">{section.subtitle}</span>
+        <div className="learn-sec-bar" aria-hidden="true">
+          <span
+            className="learn-sec-bar-fill"
+            style={{ width: `${Math.max(secCompleted > 0 ? 6 : 0, secPct)}%`, background: section.nodeTop }}
+          />
+        </div>
       </div>
 
       {/* Serpentine Lesson Diamonds + Flanking 3D White Ceramic Chess Pieces */}
@@ -90,23 +95,29 @@ const LearnSectionBlock = memo(function LearnSectionBlock({
           const isDone = completedSet.has(lesson.id);
           const isCurrent = !isDone && lesson.id === activeLessonId;
           const partsDone = lesson.parts.filter((pt) => completedPartSet.has(pt.id)).length;
+          const inProgress = !isDone && partsDone > 0;
           const offsetX = LEARN_WINDING_X[(lesson.orderInSection - 1) % LEARN_WINDING_X.length];
           const showPiece = idx % 2 === 0;
           const pieceSide = offsetX < 0 ? 'right' : 'left';
 
-          const faceBg = isDone
+          const faceBg = isDone || isCurrent
             ? `linear-gradient(145deg, ${section.nodeTopHi}, ${section.nodeTop})`
-            : isCurrent
-              ? `linear-gradient(145deg, ${section.nodeTopHi}, ${section.nodeTop})`
+            : inProgress
+              ? `linear-gradient(145deg, ${section.nodeTop}, ${section.tileBgA})`
               : `linear-gradient(145deg, ${section.tileBgA}, ${section.tileBgB})`;
 
           const rimBg = isDone || isCurrent ? section.nodeRim : '#0f1215';
-          const borderCol = isDone || isCurrent ? section.nodeBorder : 'rgba(255,255,255,0.16)';
+          const borderCol = isDone || isCurrent
+            ? section.nodeBorder
+            : inProgress
+              ? section.accent
+              : 'rgba(255,255,255,0.16)';
 
           return (
             <div key={lesson.id} className="learn-lesson-band">
               {showPiece && (
                 <div className={`learn-piece-anchor side-${pieceSide}`} aria-hidden="true">
+                  <span className="learn-piece-shadow" />
                   <img
                     src={PIECE_3D_IMG[lesson.icon]}
                     alt=""
@@ -123,10 +134,15 @@ const LearnSectionBlock = memo(function LearnSectionBlock({
                 style={{ transform: `translate3d(${offsetX}px, 0, 0)` }}
               >
                 {isCurrent && (
-                  <div className="learn-next-bubble" aria-hidden="true">
-                    <CoachAvatar size={28} mood="calm" />
-                    <span>Next</span>
-                  </div>
+                  <button
+                    type="button"
+                    className="learn-next-bubble"
+                    onClick={() => onSelectLesson(lesson)}
+                    aria-label={`${inProgress ? 'Continue' : 'Start'} ${lesson.title}`}
+                  >
+                    <CoachAvatar size={26} mood="calm" />
+                    <span>{inProgress ? 'Continue' : 'Start'}</span>
+                  </button>
                 )}
 
                 <button
@@ -158,7 +174,7 @@ const LearnSectionBlock = memo(function LearnSectionBlock({
                   </span>
                 </button>
 
-                <div className="learn-node-label-pill">
+                <div className={`learn-node-label-pill ${isCurrent ? 'is-current' : ''}`}>
                   <strong>{lesson.title}</strong>
                   <span className="num-slashed">
                     {partsDone}/{lesson.parts.length}
@@ -189,6 +205,7 @@ export function LearnHubScreen({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [jumpDir, setJumpDir] = useState<'up' | 'down' | null>(null);
   const currentNodeRef = useRef<HTMLButtonElement | null>(null);
+  const mapScrollRef = useRef<HTMLElement | null>(null);
   const hasAutoScrolledRef = useRef(false);
 
   const completedSet = useMemo(() => new Set(progress.completedLessonIds), [progress.completedLessonIds]);
@@ -205,19 +222,27 @@ export function LearnHubScreen({
     [activeLesson]
   );
 
-  // Snap to active lesson once when Learn tab is first opened
-  useEffect(() => {
-    if (!isVisible || hasAutoScrolledRef.current) return;
-    hasAutoScrolledRef.current = true;
-    window.setTimeout(() => {
-      currentNodeRef.current?.scrollIntoView({ behavior: 'auto', block: 'center' });
-    }, 30);
-  }, [isVisible]);
+  const activePartsDone = useMemo(
+    () => activeLesson.parts.filter((pt) => completedPartSet.has(pt.id)).length,
+    [activeLesson, completedPartSet]
+  );
 
-  // High-FPS IntersectionObserver tracks whether active lesson is off-screen
+  // Snap to active lesson inside its isolated scroll map once on mount
+  useEffect(() => {
+    if (hasAutoScrolledRef.current) return;
+    const el = currentNodeRef.current;
+    const pane = mapScrollRef.current;
+    if (!el || !pane) return;
+    hasAutoScrolledRef.current = true;
+    const topOffset = el.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop;
+    pane.scrollTop = Math.max(0, topOffset - pane.clientHeight * 0.44);
+  }, []);
+
+  // High-FPS IntersectionObserver scoped to .learn-map-canvas
   useEffect(() => {
     const el = currentNodeRef.current;
-    if (!el || !isVisible || typeof IntersectionObserver === 'undefined') return;
+    const rootEl = mapScrollRef.current;
+    if (!el || !rootEl || !isVisible || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver(
       (entries) => {
         const entry = entries[0];
@@ -225,7 +250,7 @@ export function LearnHubScreen({
         if (entry.isIntersecting) setJumpDir(null);
         else setJumpDir(entry.boundingClientRect.top < 120 ? 'up' : 'down');
       },
-      { root: null, rootMargin: '-84px 0px -175px 0px', threshold: 0.05 }
+      { root: rootEl, rootMargin: '-84px 0px -190px 0px', threshold: 0.05 }
     );
     observer.observe(el);
     return () => observer.disconnect();
@@ -233,7 +258,11 @@ export function LearnHubScreen({
 
   const scrollToCurrent = () => {
     triggerHaptic('light', hapticsEnabled);
-    currentNodeRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const el = currentNodeRef.current;
+    const pane = mapScrollRef.current;
+    if (!el || !pane) return;
+    const topOffset = el.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop;
+    pane.scrollTo({ top: Math.max(0, topOffset - pane.clientHeight * 0.44), behavior: 'smooth' });
   };
 
   const handleOpenLesson = (lesson: LearnLesson) => {
@@ -247,7 +276,7 @@ export function LearnHubScreen({
 
   return (
     <div className="learn-hub-viewport">
-      {/* Sleek Centered Top Header */}
+      {/* Cozy Centered Top Overlay Header */}
       <header className="learn-top-header">
         <button
           type="button"
@@ -265,8 +294,8 @@ export function LearnHubScreen({
         </button>
       </header>
 
-      {/* Continuous Vertical Dark Checkerboard Map (Endgame Mastery top -> Learn To Play bottom) */}
-      <main className="learn-map-canvas" aria-label="Chess learning path">
+      {/* Pure-CSS Zero-Lag Diagonal Checkerboard Map (Endgame Mastery top -> Learn To Play bottom) */}
+      <main ref={mapScrollRef} className="learn-map-canvas" aria-label="Chess learning path">
         {LEARN_SECTIONS_TOP_DOWN.map((sec) => (
           <LearnSectionBlock
             key={sec.id}
@@ -293,12 +322,19 @@ export function LearnHubScreen({
 
       <div className="journey-bottom-scrim" aria-hidden="true" />
 
-      {/* Chess.com Learn Bottom Dock: Coach Bubble + [☰ List] + [Next Lesson] */}
+      {/* Cozy Bottom Dock: Coach Card + [☰ List] + [Next Lesson] */}
       <div className="learn-bottom-dock">
         <div className="learn-coach-strip">
-          <CoachAvatar size={36} mood="calm" />
+          <div className="learn-coach-avatar-ring" style={{ borderColor: activeSection.accent }}>
+            <CoachAvatar size={36} mood="calm" />
+          </div>
           <div className="learn-coach-bubble">
-            <strong>{activeLesson.title}</strong>
+            <div className="learn-coach-title-row">
+              <strong>{activeLesson.title}</strong>
+              <span className="learn-coach-mini-pill num-slashed" style={{ color: activeSection.accent }}>
+                {activePartsDone}/{activeLesson.parts.length}
+              </span>
+            </div>
             <span>{activeLesson.coachIntro}</span>
           </div>
         </div>
@@ -321,13 +357,13 @@ export function LearnHubScreen({
             className="emerald-3d-btn learn-next-btn"
             onClick={() => handleOpenLesson(activeLesson)}
           >
-            <Play size={18} fill="currentColor" />
-            <span>Next Lesson</span>
+            {activePartsDone > 0 ? <Sparkles size={17} /> : <Play size={18} fill="currentColor" />}
+            <span>{activePartsDone > 0 ? 'Continue Lesson' : 'Next Lesson'}</span>
           </button>
         </div>
       </div>
 
-      {/* Slide-Up Lessons Directory Drawer */}
+      {/* Slide-Up Curriculum Directory Drawer */}
       {drawerOpen && (
         <div className="learn-drawer-backdrop" onClick={() => setDrawerOpen(false)}>
           <div

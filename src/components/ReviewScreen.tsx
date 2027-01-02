@@ -11,7 +11,7 @@ import {
   Star
 } from 'lucide-react';
 import type { BoardArrow, EloBracket, GameReviewSummary, MoveClassification } from '../types/chess';
-import type { AppSettings, BoardTheme } from '../engine/appSettings';
+import { VALID_BOARD_THEMES, type AppSettings, type BoardTheme } from '../engine/appSettings';
 import { playChessSound, triggerHaptic } from '../engine/soundHaptics';
 import { CoachAvatar } from './CoachAvatar';
 import { ClassificationBadge } from './ClassificationBadge';
@@ -207,7 +207,7 @@ export function ReviewScreen({
   };
 
   const cycleTheme = () => {
-    const order: BoardTheme[] = ['green', 'brown', 'obsidian'];
+    const order: BoardTheme[] = VALID_BOARD_THEMES;
     const idx = order.indexOf(settings.boardTheme);
     const next = order[(idx + 1) % order.length];
     onChangeBoardTheme(next);

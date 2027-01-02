@@ -100,17 +100,6 @@ const BiomeZoneSection = memo(function BiomeZoneSection({
       }
       aria-label={`${tier.name} Tier`}
     >
-      {/* Seamless 45-degree rotated diagonal checkerboard ground */}
-      <svg className="biome-checkerboard-svg" aria-hidden="true">
-        <defs>
-          <pattern id={`diag-${tier.id}`} width="84" height="84" patternUnits="userSpaceOnUse">
-            <rect width="84" height="84" fill={biome.tileA} />
-            <polygon points="42,0 84,42 42,84 0,42" fill={biome.tileB} />
-          </pattern>
-        </defs>
-        <rect width="100%" height="100%" fill={`url(#diag-${tier.id})`} />
-      </svg>
-
       {/* Subtle carved Realm Name sign ONLY (no Elo range!) */}
       <div className="biome-ground-sign">
         <span className="biome-sign-name">{biome.title}</span>
@@ -284,6 +273,7 @@ export function PuzzlesHubScreen({
   const [unlockToast, setUnlockToast] = useState<string | null>(null);
 
   const currentNodeRef = useRef<HTMLButtonElement | null>(null);
+  const mapScrollRef = useRef<HTMLElement | null>(null);
   const hasAutoScrolledRef = useRef(false);
 
   const completedSet = useMemo(() => new Set(progress.completedIds), [progress.completedIds]);
@@ -330,20 +320,22 @@ export function PuzzlesHubScreen({
     }
   }, [currentUnlockedTierIdx]);
 
-  // Snap to active level once when tab is first shown (preserves scroll across instant tab switches!)
+  // Snap to active level once when tab mounts inside its isolated scroll map
   useEffect(() => {
-    if (!isVisible || hasAutoScrolledRef.current) return;
+    if (hasAutoScrolledRef.current) return;
+    const el = currentNodeRef.current;
+    const pane = mapScrollRef.current;
+    if (!el || !pane) return;
     hasAutoScrolledRef.current = true;
-    const id = window.setTimeout(() => {
-      currentNodeRef.current?.scrollIntoView({ behavior: 'auto', block: 'center' });
-    }, 30);
-    return () => window.clearTimeout(id);
-  }, [isVisible]);
+    const topOffset = el.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop;
+    pane.scrollTop = Math.max(0, topOffset - pane.clientHeight * 0.48);
+  }, []);
 
-  // High-FPS IntersectionObserver (zero scroll event reflow!) tracks whether active level is above or below viewport
+  // High-FPS IntersectionObserver scoped to .journey-map-canvas
   useEffect(() => {
     const el = currentNodeRef.current;
-    if (!el || !isVisible || typeof IntersectionObserver === 'undefined') return;
+    const rootEl = mapScrollRef.current;
+    if (!el || !rootEl || !isVisible || typeof IntersectionObserver === 'undefined') return;
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -356,7 +348,7 @@ export function PuzzlesHubScreen({
           setJumpDir(top < 120 ? 'up' : 'down');
         }
       },
-      { root: null, rootMargin: '-84px 0px -195px 0px', threshold: 0.05 }
+      { root: rootEl, rootMargin: '-84px 0px -195px 0px', threshold: 0.05 }
     );
 
     observer.observe(el);
@@ -365,7 +357,11 @@ export function PuzzlesHubScreen({
 
   const scrollToCurrent = () => {
     triggerHaptic('light', hapticsEnabled);
-    currentNodeRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const el = currentNodeRef.current;
+    const pane = mapScrollRef.current;
+    if (!el || !pane) return;
+    const topOffset = el.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop;
+    pane.scrollTo({ top: Math.max(0, topOffset - pane.clientHeight * 0.48), behavior: 'smooth' });
   };
 
   const handleSolveCurrent = () => {
@@ -434,7 +430,7 @@ export function PuzzlesHubScreen({
       )}
 
       {/* Continuous Edge-to-Edge High-FPS Biome Trail (Obsidian top -> Wood bottom) */}
-      <main className="journey-map-canvas" aria-label="Puzzle realms adventure trail">
+      <main ref={mapScrollRef} className="journey-map-canvas" aria-label="Puzzle realms adventure trail">
         {TIERS_TOP_DOWN.map((tier, renderIdx) => {
           const tierIndex = TIER_ORDER.indexOf(tier.id);
           const biome = BIOME_THEMES[tier.id];

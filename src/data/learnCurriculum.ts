@@ -566,17 +566,17 @@ export const LEARN_SECTIONS: LearnSection[] = [
           {
             "id": "pawn-p3",
             "title": "Capture Diagonally",
-            "prompt": "Use the pawn to capture black pieces and reach the top!",
-            "hint": "Pawns only capture one square diagonally forward.",
-            "fen": "8/8/3p4/2p5/3P4/8/8/8 w - - 0 1",
+            "prompt": "Use your pawns to capture both black pawns diagonally!",
+            "hint": "Pawns capture one square diagonally forward — take b5 and d5.",
+            "fen": "8/8/8/1p1p4/P3P3/8/8/8 w - - 0 1",
             "mode": "capture_all"
           },
           {
             "id": "pawn-p4",
             "title": "Pawn Chain Captures",
-            "prompt": "Break through the black pawn chain.",
-            "hint": "Capture diagonally to remove both defenders.",
-            "fen": "8/8/2p1p3/3p4/2P1P3/8/8/8 w - - 0 1",
+            "prompt": "Sweep all three black pawns using diagonal captures!",
+            "hint": "Capture b5, d6, and f5 cleanly with your pawns.",
+            "fen": "8/8/3p4/1pP2p2/P3P3/8/8/8 w - - 0 1",
             "mode": "capture_all"
           },
           {

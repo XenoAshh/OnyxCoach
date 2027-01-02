@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { EloBracket, GameReviewSummary, ImportedGameMeta } from './types/chess';
 import type { PuzzleProgressState, PuzzleTierId, TrainingPuzzle } from './types/puzzles';
 import type { LearnLesson, LearnPart, LearnProgressState } from './types/learn';
 import { PUZZLES } from './data/puzzles';
-import { ALL_LEARN_LESSONS } from './data/learnCurriculum';
+import { ALL_LEARN_LESSONS, LEARN_SECTIONS } from './data/learnCurriculum';
 import { StockfishAnalyzer } from './engine/stockfishWorker';
 import { analyzeGame, inferEloBracket, type AnalysisProgress } from './engine/gameAnalyzer';
 import { generateCoachCopy } from './engine/coachTemplates';
@@ -43,6 +43,11 @@ import { SettingsScreen } from './components/SettingsScreen';
 
 type Screen = 'home' | 'summary' | 'review';
 
+const MemoHomeScreen = memo(HomeScreen);
+const MemoPuzzlesHubScreen = memo(PuzzlesHubScreen);
+const MemoLearnHubScreen = memo(LearnHubScreen);
+const MemoSettingsScreen = memo(SettingsScreen);
+
 export function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('review');
   const [screen, setScreen] = useState<Screen>('home');
@@ -80,6 +85,28 @@ export function App() {
     };
   }, []);
 
+  // Pre-decode hidden tab images during browser idle time so first switch is zero-jank
+  useEffect(() => {
+    const warm = () => {
+      const imgs = document.querySelectorAll<HTMLImageElement>('.tab-pane img');
+      imgs.forEach((img) => {
+        if (img.complete && typeof img.decode === 'function') {
+          img.decode().catch(() => {});
+        }
+      });
+    };
+    const w = window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === 'function') {
+      const id = w.requestIdleCallback(warm, { timeout: 1200 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const tid = window.setTimeout(warm, 350);
+    return () => window.clearTimeout(tid);
+  }, []);
+
   const puzzleAnalyzer = useMemo(
     () =>
       ({
@@ -93,15 +120,15 @@ export function App() {
     []
   );
 
-  const handleCancelAnalysis = () => {
+  const handleCancelAnalysis = useCallback(() => {
     abortRef.current?.abort();
     engineRef.current?.terminate();
     engineRef.current = null;
     setAnalyzing(false);
     setProgress(null);
-  };
+  }, []);
 
-  const handleStartGameReview = async (
+  const handleStartGameReview = useCallback(async (
     pgn: string,
     meta?: ImportedGameMeta,
     username?: string
@@ -149,7 +176,7 @@ export function App() {
       setAnalyzing(false);
       setProgress(null);
     }
-  };
+  }, [elo, handleCancelAnalysis]);
 
   // Re-calibrate coach copy instantly if the user switches ELO level mid-review
   const calibratedSummary = useMemo(() => {
@@ -174,13 +201,24 @@ export function App() {
     return { ...rawSummary, moves };
   }, [rawSummary, elo]);
 
-  const handleSelectTier = (tier: PuzzleTierId) => {
-    const next = { ...puzzleProgress, selectedTier: tier };
+  const latestProgressRef = useRef(puzzleProgress);
+  latestProgressRef.current = puzzleProgress;
+  const sessionPlayedRef = useRef<Set<string>>(new Set());
+
+  const handleSelectTier = useCallback((tier: PuzzleTierId) => {
+    const next = { ...latestProgressRef.current, selectedTier: tier };
+    latestProgressRef.current = next;
     setPuzzleProgress(next);
     savePuzzleProgress(next);
-  };
+  }, []);
 
-  const handleLaunchDaily = async (mode: 'today' | 'shuffle' = 'today') => {
+  const handleStartPuzzle = useCallback((p: TrainingPuzzle) => {
+    dailyReturnToReviewRef.current = false;
+    sessionPlayedRef.current.add(p.id);
+    setActivePuzzle(p);
+  }, []);
+
+  const handleLaunchDaily = useCallback(async (mode: 'today' | 'shuffle' = 'today') => {
     if (dailyLoading) return;
     setDailyLoading(true);
     setDailyError(null);
@@ -215,26 +253,62 @@ export function App() {
     );
     setActiveTab('puzzles');
     setActivePuzzle(offlineDaily);
-  };
+  }, [dailyLoading]);
 
-  const handleLearnPartComplete = (lesson: LearnLesson, part: LearnPart): boolean => {
+  const latestLearnRef = useRef(learnProgress);
+  latestLearnRef.current = learnProgress;
+
+  const handleLearnPartComplete = useCallback((lesson: LearnLesson, part: LearnPart): boolean => {
     const idx = ALL_LEARN_LESSONS.findIndex((l) => l.id === lesson.id);
     const nextLesson = idx >= 0 && idx + 1 < ALL_LEARN_LESSONS.length ? ALL_LEARN_LESSONS[idx + 1] : null;
     const { nextState, lessonCompleted } = recordLearnPartComplete(
-      learnProgress,
+      latestLearnRef.current,
       lesson.id,
       part.id,
       lesson.parts.length,
       lesson.parts.map((pt) => pt.id),
       nextLesson?.id ?? null
     );
+    latestLearnRef.current = nextState;
     setLearnProgress(nextState);
     return lessonCompleted;
-  };
+  }, []);
 
-  const latestProgressRef = useRef(puzzleProgress);
-  latestProgressRef.current = puzzleProgress;
-  const sessionPlayedRef = useRef<Set<string>>(new Set());
+  const handleStartLesson = useCallback((lesson: LearnLesson) => {
+    setActiveLesson(lesson);
+  }, []);
+
+  const handleUpdateSettings = useCallback((next: AppSettings) => {
+    setAppSettings(next);
+    saveAppSettings(next);
+  }, []);
+
+  const handleResetProgress = useCallback(() => {
+    sessionPlayedRef.current.clear();
+    const fresh = resetPuzzleProgress();
+    latestProgressRef.current = fresh;
+    setPuzzleProgress(fresh);
+    setActivePuzzle(null);
+  }, []);
+
+  const handleSelectTab = useCallback((tab: AppTab) => {
+    dailyReturnToReviewRef.current = false;
+    setActiveTab(tab);
+    if (tab === 'puzzles') setActivePuzzle(null);
+    if (tab === 'learn') setActiveLesson(null);
+  }, []);
+
+  const activeLessonSection = useMemo(
+    () => (activeLesson ? LEARN_SECTIONS.find((s) => s.id === activeLesson.sectionId) ?? null : null),
+    [activeLesson]
+  );
+
+  const activeLessonStartIdx = useMemo(() => {
+    if (!activeLesson) return 0;
+    const doneSet = new Set(learnProgress.completedPartIds);
+    const firstUnsolved = activeLesson.parts.findIndex((pt) => !doneSet.has(pt.id));
+    return firstUnsolved >= 0 ? firstUnsolved : 0;
+  }, [activeLesson, learnProgress.completedPartIds]);
 
   const showFloatingNav =
     (activeTab === 'review' && screen === 'home') ||
@@ -247,34 +321,38 @@ export function App() {
     (activeTab === 'puzzles' && Boolean(activePuzzle)) ||
     (activeTab === 'learn' && Boolean(activeLesson));
 
+  const reviewHomeVisible = activeTab === 'review' && screen === 'home';
+  const puzzlesHubVisible = activeTab === 'puzzles' && !activePuzzle;
+  const learnHubVisible = activeTab === 'learn' && !activeLesson;
+  const settingsVisible = activeTab === 'settings';
+
   return (
     <div className={`app-shell ${isWideBoardMode ? 'review-mode' : ''}`}>
-      {errorBanner && activeTab === 'review' && (
-        <div
-          role="alert"
-          className="group-fade"
-          style={{
-            margin: '14px var(--page-x) 0',
-            padding: '12px 16px',
-            borderRadius: 'var(--radius-md)',
-            background: 'rgba(239, 68, 68, 0.16)',
-            border: '1px solid rgba(248, 113, 113, 0.42)',
-            boxShadow: 'var(--shadow-ice-sm)',
-            color: '#fecaca',
-            fontSize: '0.88rem',
-            fontWeight: 500
-          }}
-        >
-          {errorBanner}
-        </div>
-      )}
-
-      {/* Persistent Tab Panes — kept mounted for instant (0ms) bottom tab switching! */}
+      {/* GPU-Cached Isolated Tab Panes — zero layout/reflow/scroll thrashing on instant switch */}
       <div
-        className="tab-pane"
-        style={{ display: activeTab === 'review' && screen === 'home' ? 'block' : 'none' }}
+        className={`tab-pane tab-pane-review ${reviewHomeVisible ? 'is-active' : 'is-inactive'}`}
+        aria-hidden={!reviewHomeVisible}
       >
-        <HomeScreen
+        {errorBanner && activeTab === 'review' && (
+          <div
+            role="alert"
+            className="group-fade"
+            style={{
+              margin: '14px var(--page-x) 0',
+              padding: '12px 16px',
+              borderRadius: 'var(--radius-md)',
+              background: 'rgba(239, 68, 68, 0.16)',
+              border: '1px solid rgba(248, 113, 113, 0.42)',
+              boxShadow: 'var(--shadow-ice-sm)',
+              color: '#fecaca',
+              fontSize: '0.88rem',
+              fontWeight: 500
+            }}
+          >
+            {errorBanner}
+          </div>
+        )}
+        <MemoHomeScreen
           elo={elo}
           onChangeElo={setElo}
           analyzing={analyzing}
@@ -321,20 +399,16 @@ export function App() {
       )}
 
       <div
-        className="tab-pane"
-        style={{ display: activeTab === 'puzzles' && !activePuzzle ? 'block' : 'none' }}
+        className={`tab-pane tab-pane-puzzles ${puzzlesHubVisible ? 'is-active' : 'is-inactive'}`}
+        aria-hidden={!puzzlesHubVisible}
       >
-        <PuzzlesHubScreen
+        <MemoPuzzlesHubScreen
           progress={puzzleProgress}
-          isVisible={activeTab === 'puzzles' && !activePuzzle}
+          isVisible={puzzlesHubVisible}
           soundEnabled={appSettings.soundEnabled}
           hapticsEnabled={appSettings.hapticsEnabled}
           onSelectTier={handleSelectTier}
-          onStartPuzzle={(p) => {
-            dailyReturnToReviewRef.current = false;
-            sessionPlayedRef.current.add(p.id);
-            setActivePuzzle(p);
-          }}
+          onStartPuzzle={handleStartPuzzle}
         />
       </div>
 
@@ -388,21 +462,23 @@ export function App() {
       )}
 
       <div
-        className="tab-pane"
-        style={{ display: activeTab === 'learn' && !activeLesson ? 'block' : 'none' }}
+        className={`tab-pane tab-pane-learn ${learnHubVisible ? 'is-active' : 'is-inactive'}`}
+        aria-hidden={!learnHubVisible}
       >
-        <LearnHubScreen
+        <MemoLearnHubScreen
           progress={learnProgress}
-          isVisible={activeTab === 'learn' && !activeLesson}
+          isVisible={learnHubVisible}
           soundEnabled={appSettings.soundEnabled}
           hapticsEnabled={appSettings.hapticsEnabled}
-          onStartLesson={(lesson) => setActiveLesson(lesson)}
+          onStartLesson={handleStartLesson}
         />
       </div>
 
       {activeTab === 'learn' && activeLesson && (
         <LessonSolveScreen
           lesson={activeLesson}
+          section={activeLessonSection}
+          initialPartIndex={activeLessonStartIdx}
           settings={appSettings}
           onPartComplete={handleLearnPartComplete}
           onNextLesson={() => {
@@ -415,23 +491,14 @@ export function App() {
       )}
 
       <div
-        className="tab-pane"
-        style={{ display: activeTab === 'settings' ? 'block' : 'none' }}
+        className={`tab-pane tab-pane-settings ${settingsVisible ? 'is-active' : 'is-inactive'}`}
+        aria-hidden={!settingsVisible}
       >
-        <SettingsScreen
+        <MemoSettingsScreen
           settings={appSettings}
           completedCount={puzzleProgress.completedIds.length}
-          onUpdateSettings={(next) => {
-            setAppSettings(next);
-            saveAppSettings(next);
-          }}
-          onResetProgress={() => {
-            sessionPlayedRef.current.clear();
-            const fresh = resetPuzzleProgress();
-            latestProgressRef.current = fresh;
-            setPuzzleProgress(fresh);
-            setActivePuzzle(null);
-          }}
+          onUpdateSettings={handleUpdateSettings}
+          onResetProgress={handleResetProgress}
         />
       </div>
 
@@ -439,12 +506,7 @@ export function App() {
         <BottomNav
           activeTab={activeTab}
           hasActiveReview={Boolean(calibratedSummary)}
-          onSelectTab={(tab) => {
-            dailyReturnToReviewRef.current = false;
-            setActiveTab(tab);
-            if (tab === 'puzzles') setActivePuzzle(null);
-            if (tab === 'learn') setActiveLesson(null);
-          }}
+          onSelectTab={handleSelectTab}
         />
       )}
     </div>

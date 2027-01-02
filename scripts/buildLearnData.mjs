@@ -166,8 +166,8 @@ const learnToPlayLessons = [
     parts: [
       { id: 'pawn-p1', title: 'Promote to a Queen', prompt: 'March to a8 to promote, then grab the star on f3!', hint: 'Push a6 → a7 → a8 (auto-Queen) → f3.', fen: '8/8/8/P7/8/8/8/8 w - - 0 1', mode: 'targets', targetSquares: ['f3'], arrows: [cleanArrow('a5', 'a6'), cleanArrow('a6', 'a7'), cleanArrow('a7', 'a8'), cleanArrow('a8', 'f3')] },
       { id: 'pawn-p2', title: 'Double First Step', prompt: 'Use the pawn’s two-square opening push to reach d6.', hint: 'Push e2 to e4, then promote to grab d6.', fen: '8/8/8/8/8/8/4P3/8 w - - 0 1', mode: 'targets', targetSquares: ['d6'], arrows: [cleanArrow('e2', 'e4')] },
-      { id: 'pawn-p3', title: 'Capture Diagonally', prompt: 'Use the pawn to capture black pieces and reach the top!', hint: 'Pawns only capture one square diagonally forward.', fen: '8/8/3p4/2p5/3P4/8/8/8 w - - 0 1', mode: 'capture_all' },
-      { id: 'pawn-p4', title: 'Pawn Chain Captures', prompt: 'Break through the black pawn chain.', hint: 'Capture diagonally to remove both defenders.', fen: '8/8/2p1p3/3p4/2P1P3/8/8/8 w - - 0 1', mode: 'capture_all' },
+      { id: 'pawn-p3', title: 'Capture Diagonally', prompt: 'Use your pawns to capture both black pawns diagonally!', hint: 'Pawns capture one square diagonally forward — take b5 and d5.', fen: '8/8/8/1p1p4/P3P3/8/8/8 w - - 0 1', mode: 'capture_all' },
+      { id: 'pawn-p4', title: 'Pawn Chain Captures', prompt: 'Sweep all three black pawns using diagonal captures!', hint: 'Capture b5, d6, and f5 cleanly with your pawns.', fen: '8/8/3p4/1pP2p2/P3P3/8/8/8 w - - 0 1', mode: 'capture_all' },
       { id: 'pawn-p5', title: 'Breakthrough Promotion', prompt: 'Promote one of your pawns into a Queen.', hint: 'Push the unblocked pawn to the 8th rank.', fen: '8/8/8/8/8/8/2PPPP2/8 w - - 0 1', mode: 'targets', targetSquares: ['c5', 'd5', 'e5', 'f5'] }
     ]
   },
